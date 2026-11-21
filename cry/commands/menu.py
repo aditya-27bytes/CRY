@@ -75,9 +75,24 @@ def run_guide(console: Console) -> None:
         "cry scan . --all",
     )
     guide_table.add_row(
+        "cry scan --include-vendor",
+        "Include third-party vendor dirs, minified bundles & lockfiles in scan",
+        "cry scan --include-vendor",
+    )
+    guide_table.add_row(
+        "cry full --include-vendor",
+        "Full project audit including vendor directories & build artifacts",
+        "cry full --include-vendor",
+    )
+    guide_table.add_row(
         "cry scan --include-tests-and-docs",
         "Scan test fixtures, mock files, and docs at blocker severity",
         "cry scan --include-tests-and-docs",
+    )
+    guide_table.add_row(
+        "cry full --include-tests-and-docs",
+        "Full project audit scanning test suites & docs at blocker severity",
+        "cry full --include-tests-and-docs",
     )
     guide_table.add_row(
         "cry scan --exclude <globs>",
@@ -164,6 +179,11 @@ def run_guide(console: Console) -> None:
     )
     guide_table.add_row("cry guide", "Displays this help cheat sheet", "cry guide")
     guide_table.add_row("cry version", "Prints the current version of CRY", "cry version")
+    guide_table.add_row(
+        ".\\cry.cmd / ./scripts/cry.sh",
+        "Run CRY cross-platform without activating .venv",
+        ".\\cry.cmd full",
+    )
 
     console.print(guide_table)
 
@@ -199,12 +219,18 @@ def run_configure_wizard(console: Console) -> None:
 
     if mode == "groq":
         primary_url = "https://api.groq.com/openai/v1"
+        console.print(
+            "[dim](Note: API key is hidden for security while typing or pasting — paste and press Enter)[/dim]"
+        )
         primary_key = Prompt.ask(
             "Enter Groq API Key (from https://console.groq.com)", password=True
         )
-        primary_model = "llama-3.1-8b-instant"
+        primary_model = "openai/gpt-oss-20b"
     elif mode == "openrouter":
         primary_url = "https://openrouter.ai/api/v1"
+        console.print(
+            "[dim](Note: API key is hidden for security while typing or pasting — paste and press Enter)[/dim]"
+        )
         primary_key = Prompt.ask(
             "Enter OpenRouter API Key (from https://openrouter.ai/keys)", password=True
         )
@@ -218,6 +244,9 @@ def run_configure_wizard(console: Console) -> None:
     elif mode == "custom":
         primary_url = Prompt.ask(
             "Enter OpenAI-compatible base URL", default="http://localhost:8000/v1"
+        )
+        console.print(
+            "[dim](Note: API key is hidden for security while typing or pasting — press Enter if none)[/dim]"
         )
         primary_key = Prompt.ask(
             "Enter API Key (press Enter if local/none)", password=True, default=""
@@ -235,12 +264,16 @@ def run_configure_wizard(console: Console) -> None:
     )
     if sec_choice == "openrouter":
         secondary_url = "https://openrouter.ai/api/v1"
+        console.print(
+            "[dim](Note: API key is hidden for security while typing or pasting — paste and press Enter)[/dim]"
+        )
         secondary_key = Prompt.ask("Enter secondary OpenRouter API Key", password=True)
         secondary_model = Prompt.ask(
             "Enter secondary model identifier", default="meta-llama/llama-3.3-70b-instruct"
         )
     elif sec_choice == "custom":
         secondary_url = Prompt.ask("Enter secondary base URL")
+        console.print("[dim](Note: API key is hidden for security while typing or pasting)[/dim]")
         secondary_key = Prompt.ask("Enter secondary API Key", password=True, default="")
         secondary_model = Prompt.ask("Enter secondary model identifier")
 
@@ -264,13 +297,61 @@ def run_configure_wizard(console: Console) -> None:
     env_lines.append(f"CRY_FAILOVER={failover_toggle}")
 
     env_path.write_text("\n".join(env_lines) + "\n", encoding="utf-8")
-    console.print(f"[bold green]Saved configuration to {env_path}[/bold green]")
+    masked_saved = (
+        f"{primary_key[:6]}...{primary_key[-4:]}" if len(primary_key) > 10 else primary_key
+    )
+    console.print(
+        f"[bold green]Saved configuration to {env_path} (Primary Key: {masked_saved})[/bold green]"
+    )
 
     if settings.is_local_endpoint(primary_url):
         console.print(
             "[bold cyan]🛡️ Privacy Guard Note:[/bold cyan] [dim]Primary is a local endpoint. "
             "Privacy Guard will block sending code to cloud failover providers.[/dim]"
         )
+
+
+def _prompt_scan_options(
+    console: Console,
+) -> tuple[bool, bool, bool, Path | None, Path | None, bool]:
+    """Prompt user for scan parameters: AI triage, vendor exclusions, test fixtures, report exports, and terminal display."""
+    use_ai = Confirm.ask("Enable AI triage reasoning?", default=settings.has_valid_llm_config())
+    custom_opts = Confirm.ask(
+        "Configure advanced scan options (vendor inclusion, test audits, file exports)?",
+        default=False,
+    )
+    include_vendor = False
+    include_tests_and_docs = False
+    show_all = False
+    markdown_output: Path | None = None
+    json_output: Path | None = None
+
+    if custom_opts:
+        include_vendor = Confirm.ask(
+            "Include third-party vendor directories & minified assets (--include-vendor)?",
+            default=False,
+        )
+        include_tests_and_docs = Confirm.ask(
+            "Scan test fixtures, mocks, and docs at full blocker severity (--include-tests-and-docs)?",
+            default=False,
+        )
+        show_all = Confirm.ask(
+            "Display all findings in terminal without compacting/truncation (--all)?",
+            default=False,
+        )
+        export_choice = Prompt.ask(
+            "Export report to file?",
+            choices=["none", "markdown", "json", "both"],
+            default="none",
+        )
+        if export_choice in ("markdown", "both"):
+            md_path = Prompt.ask("Enter Markdown export filename", default="AUDIT.md")
+            markdown_output = Path(md_path)
+        if export_choice in ("json", "both"):
+            js_path = Prompt.ask("Enter JSON export filename", default="report.json")
+            json_output = Path(js_path)
+
+    return use_ai, include_vendor, include_tests_and_docs, markdown_output, json_output, show_all
 
 
 def run_interactive_menu(console: Console) -> None:
@@ -324,7 +405,9 @@ def run_interactive_menu(console: Console) -> None:
             "[4]", "Configuration Check", "Inspect environment, scanners, and LLM configuration"
         )
         menu_table.add_row(
-            "[5]", "Run Benchmark", "Test accuracy against ground truth (Juice Shop evals)"
+            "[5]",
+            "Run Benchmark",
+            "Test accuracy against ground truth (NodeGoat & synthetic suite)",
         )
         menu_table.add_row("[6]", "Configure LLM", "Set up your Groq / Ollama API key and models")
         menu_table.add_row(
@@ -353,40 +436,38 @@ def run_interactive_menu(console: Console) -> None:
                 "[bold]Enter local path (file/folder) or public Git URL[/bold]",
                 default=".",
             )
-            use_ai = Confirm.ask(
-                "Enable AI triage reasoning?", default=settings.has_valid_llm_config()
-            )
+            use_ai, inc_vendor, inc_tests, md_out, js_out, show_all = _prompt_scan_options(console)
             run_scan(
                 target=target_str,
                 full=False,
                 no_ai=not use_ai,
-                json_output=None,
-                markdown_output=None,
+                json_output=js_out,
+                markdown_output=md_out,
                 model=None,
                 base_url=None,
                 api_key=None,
-                include_vendor=False,
-                include_tests_and_docs=False,
+                include_vendor=inc_vendor,
+                include_tests_and_docs=inc_tests,
                 console=console,
+                show_all_in_terminal=show_all,
             )
             Prompt.ask("\n[dim]Press Enter to return to menu...[/dim]")
 
         elif choice == "2":
-            use_ai = Confirm.ask(
-                "Enable AI triage reasoning?", default=settings.has_valid_llm_config()
-            )
+            use_ai, inc_vendor, inc_tests, md_out, js_out, show_all = _prompt_scan_options(console)
             run_scan(
                 target=".",
                 full=True,
                 no_ai=not use_ai,
-                json_output=None,
-                markdown_output=None,
+                json_output=js_out,
+                markdown_output=md_out,
                 model=None,
                 base_url=None,
                 api_key=None,
-                include_vendor=False,
-                include_tests_and_docs=False,
+                include_vendor=inc_vendor,
+                include_tests_and_docs=inc_tests,
                 console=console,
+                show_all_in_terminal=show_all,
             )
             Prompt.ask("\n[dim]Press Enter to return to menu...[/dim]")
 
@@ -468,8 +549,11 @@ def run_interactive_menu(console: Console) -> None:
 
         elif choice == "5":
             bench_type = Prompt.ask(
-                "[bold]Select benchmark type[/bold]\n  [1] Single Model / Baseline Benchmark\n  [2] Side-by-Side Multi-Model Comparison",
-                choices=["1", "2"],
+                "[bold]Select benchmark type[/bold]\n"
+                "  [1] Real-App Benchmark (OWASP NodeGoat ground truth — pinned commit)\n"
+                "  [2] Synthetic Regression Suite (13 ground-truth vulnerability cases)\n"
+                "  [3] Side-by-Side Multi-Model Comparison",
+                choices=["1", "2", "3"],
                 default="1",
             )
             if bench_type == "1":
@@ -478,6 +562,20 @@ def run_interactive_menu(console: Console) -> None:
                     base_url=None,
                     api_key=None,
                     no_ai=False,
+                    compare=None,
+                    markdown_output=None,
+                    real_apps=True,
+                    console=console,
+                )
+            elif bench_type == "2":
+                use_offline = Confirm.ask(
+                    "Run regression suite offline without LLM (--no-ai)?", default=False
+                )
+                run_eval(
+                    model=None,
+                    base_url=None,
+                    api_key=None,
+                    no_ai=use_offline,
                     compare=None,
                     markdown_output=None,
                     real_apps=False,

@@ -73,7 +73,8 @@ def run_check(console: Console) -> None:
         if ok and settings.LLM_MODEL in models:
             model_status = f"[green]VERIFIED ({settings.LLM_MODEL})[/green]"
         elif ok:
-            model_status = f"[yellow]UNCONFIRMED ({settings.LLM_MODEL} not in catalog)[/yellow]"
+            available_preview = ", ".join(models[:3]) if models else "empty"
+            model_status = f"[yellow]UNCONFIRMED ({settings.LLM_MODEL} not in catalog. Available: {available_preview})[/yellow]"
         else:
             model_status = f"[yellow]CHECK FAILED ({msg})[/yellow]"
         table.add_row(
@@ -97,7 +98,8 @@ def run_check(console: Console) -> None:
         if ok_sec and settings.SECONDARY_MODEL in sec_models:
             sec_status = f"[green]VERIFIED ({settings.SECONDARY_MODEL})[/green]"
         elif ok_sec:
-            sec_status = f"[yellow]UNCONFIRMED ({settings.SECONDARY_MODEL} not in catalog)[/yellow]"
+            sec_preview = ", ".join(sec_models[:3]) if sec_models else "empty"
+            sec_status = f"[yellow]UNCONFIRMED ({settings.SECONDARY_MODEL} not in catalog. Available: {sec_preview})[/yellow]"
         else:
             sec_status = f"[dim]CONFIGURED ({sec_msg})[/dim]"
         table.add_row(

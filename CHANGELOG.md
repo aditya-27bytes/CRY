@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **CLI Architecture & Terminal UX**:
   - Restructured monolithic `cry/cli.py` and `cry/scanners/network.py` into modular command submodules (`cry/commands/`) and network engines (`cry/scanners/network_*.py`).
+  - Added multi-selection scan customization to interactive menu (`cry`): options 1 (Quick Scan) and 2 (Full Project Audit) now allow users to toggle `--include-vendor`, `--include-tests-and-docs`, `--all`, and Markdown/JSON report exports directly from the menu.
+  - Upgraded menu benchmark option to support real-app ground truth (NodeGoat `--real-apps`), synthetic regression suite, and side-by-side multi-model comparisons.
   - Implemented smart terminal table rollup: displays the top 10 actionable warnings in terminal with categorized summaries for remaining items to eliminate terminal overflow, while preserving full vulnerability details in Markdown (`-m`) and JSON (`-o`) exports. Added `--all` (`-a`) to inspect all items in terminal.
 - **Network & Host Intelligence**:
   - Added IPv6 dual-stack socket probing (`AF_INET6` fallback) for `localhost` to reliably probe modern dev servers binding to `::1` (e.g. Vite on Node 18+).

@@ -17,7 +17,7 @@ class Settings:
     # Self-hosted private default: Ollama (http://localhost:11434/v1) or vLLM (http://localhost:8000/v1)
     LLM_BASE_URL: str = os.getenv("CRY_LLM_BASE_URL", "https://api.groq.com/openai/v1")
     LLM_API_KEY: str = os.getenv("CRY_LLM_API_KEY", os.getenv("GROQ_API_KEY", ""))
-    LLM_MODEL: str = os.getenv("CRY_LLM_MODEL", os.getenv("GROQ_MODEL", "llama-3.1-8b-instant"))
+    LLM_MODEL: str = os.getenv("CRY_LLM_MODEL", os.getenv("GROQ_MODEL", "openai/gpt-oss-20b"))
 
     # Cost calculation rates per 1M tokens (Defaults for Llama 3.3 70B on hosted providers)
     COST_PER_MILLION_PROMPT_TOKENS: float = float(os.getenv("CRY_COST_PER_M_PROMPT", "0.59"))
@@ -58,9 +58,8 @@ class Settings:
         [m.strip() for m in _env_fallbacks.split(",") if m.strip()]
         if _env_fallbacks
         else [
-            "llama-3.1-8b-instant",
-            "qwen/qwen3.8-27b",
             "openai/gpt-oss-20b",
+            "qwen/qwen3.8-27b",
             "openai/gpt-oss-120b",
             "llama-3.3-70b-versatile",
         ]

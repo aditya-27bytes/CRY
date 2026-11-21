@@ -37,9 +37,16 @@ dev = [
     "ruff>=0.4.0",
     "mypy>=1.10.0",
 ]
+build = [
+    "pyinstaller>=6.6.0",
+    "build>=1.2.0",
+]
 
 [project.scripts]
 cry = "cry.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["cry"]
 
 [tool.ruff]
 line-length = 100
