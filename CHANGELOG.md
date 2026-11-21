@@ -6,13 +6,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.4.2] - 2026-11-21
+
+### Added
+- **Interactive Menu Multi-Selection & Scan Customization (`cry`)**:
+  - Interactive parameter customization in Options 1 (Quick Scan) and 2 (Full Project Audit): toggle `--include-vendor`, `--include-tests-and-docs`, `--all` terminal rollup mode, and direct export to Markdown (`-m`) or JSON (`-o`) without needing manual CLI flags.
+  - Interactive benchmark selection (Option 5): choose between Real-App Ground Truth (OWASP NodeGoat pinned commit), Synthetic Regression Suite (13 ground-truth cases), and Side-by-Side Multi-Model Comparisons.
+- **Cross-Platform Zero-Virtualenv Runners**:
+  - Added Windows launcher `cry.cmd` that dynamically locates Python, virtualenv, or PATH and executes CRY from anywhere.
+  - Added macOS/Linux POSIX launcher `scripts/cry.sh`.
+  - Added GitHub Actions workflow (`.github/workflows/build-binaries.yml`) building standalone, self-contained single-file binaries (`cry-windows.exe`, `cry-macos`, `cry-linux`) via PyInstaller.
+  - Added multi-stage production `Dockerfile` for containerized environments.
+- **Active Model Catalog & Provider Resilience**:
+  - Migrated default Groq LLM model from sunset `llama-3.1-8b-instant` to active high-throughput `openai/gpt-oss-20b` (with `qwen/qwen3.8-27b` fallback).
+  - Added OpenRouter secondary fallback support (`CRY_FAILOVER=on`) with Privacy Guard boundaries.
+  - Added terminal UX hints in `cry configure` explaining hidden key entry to prevent shoulder-surfing, plus masked key confirmation upon saving.
+- **Documentation & CLI Guide**:
+  - Updated `cry guide` with `--include-vendor`, `--include-tests-and-docs`, `--all`, and in-repo runners.
+  - Updated `README.md` with comprehensive v0.4.2 release highlights and runner cheat sheet.
+
+---
+
 ## [0.4.1] - 2026-11-19
 
 ### Fixed
 - **CLI Architecture & Terminal UX**:
   - Restructured monolithic `cry/cli.py` and `cry/scanners/network.py` into modular command submodules (`cry/commands/`) and network engines (`cry/scanners/network_*.py`).
-  - Added multi-selection scan customization to interactive menu (`cry`): options 1 (Quick Scan) and 2 (Full Project Audit) now allow users to toggle `--include-vendor`, `--include-tests-and-docs`, `--all`, and Markdown/JSON report exports directly from the menu.
-  - Upgraded menu benchmark option to support real-app ground truth (NodeGoat `--real-apps`), synthetic regression suite, and side-by-side multi-model comparisons.
   - Implemented smart terminal table rollup: displays the top 10 actionable warnings in terminal with categorized summaries for remaining items to eliminate terminal overflow, while preserving full vulnerability details in Markdown (`-m`) and JSON (`-o`) exports. Added `--all` (`-a`) to inspect all items in terminal.
 - **Network & Host Intelligence**:
   - Added IPv6 dual-stack socket probing (`AF_INET6` fallback) for `localhost` to reliably probe modern dev servers binding to `::1` (e.g. Vite on Node 18+).

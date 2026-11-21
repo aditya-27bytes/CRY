@@ -15,7 +15,7 @@ def test_manifest_schema_and_validity() -> None:
     """Ensure manifest.json is well-formed and specifies required benchmark target fields."""
     manifest = load_real_apps_manifest(MANIFEST_PATH)
     assert manifest["benchmark_suite"] == "real_apps"
-    assert manifest["version"] == "0.4.1"
+    assert manifest["version"] == "0.4.2"
     assert len(manifest["targets"]) >= 1
 
     nodegoat = next(t for t in manifest["targets"] if t["name"] == "OWASP NodeGoat")

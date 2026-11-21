@@ -309,7 +309,7 @@ def run_real_apps_benchmark(
 
     console.print(
         Panel.fit(
-            f"[bold cyan]CRY Real-Application Benchmark Harness v{manifest.get('version', '0.4.1')}[/bold cyan]\n"
+            f"[bold cyan]CRY Real-Application Benchmark Harness v{manifest.get('version', '0.4.2')}[/bold cyan]\n"
             f"[dim]Targets: {len(targets)} real-world open-source application(s)[/dim]",
             border_style="cyan",
         )
@@ -369,7 +369,7 @@ def run_real_apps_benchmark(
         json.dump(
             {
                 "suite": "real_apps_benchmark",
-                "version": manifest.get("version", "0.4.1"),
+                "version": manifest.get("version", "0.4.2"),
                 "results": results_summary,
             },
             f,

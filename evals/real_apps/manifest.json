@@ -1,6 +1,6 @@
 {
   "benchmark_suite": "real_apps",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Ground-truth real-application security benchmark targets pinned to immutable commit hashes.",
   "targets": [
     {

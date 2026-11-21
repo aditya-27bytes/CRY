@@ -39,7 +39,7 @@ def print_banner(console: Console) -> None:
 def run_guide(console: Console) -> None:
     """Print the quickstart guide and CLI command cheat sheet."""
     guide_table = Table(
-        title="CRY CLI Command Reference (v0.4.1)",
+        title="CRY CLI Command Reference (v0.4.2)",
         border_style="cyan",
         show_lines=True,
         expand=True,

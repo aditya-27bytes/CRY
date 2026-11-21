@@ -3,20 +3,19 @@
 > **"Know if you're safe to ship."**  
 > An open-source application and network security testing & triage platform for indie developers, solo founders, and fast-moving teams. CRY combines multi-engine static scanning, AST taint dataflow tracking, zero-dependency declarative rules, BYOM AI model benchmarking, and automated project network footprint discovery to deliver plain-English verdicts (`SHIP`, `FIX_FIRST`, `DONT_SHIP`) with exact copy-paste replacement code diffs.
 
-[![Release](https://img.shields.io/badge/release-v0.4.1-blueviolet.svg)](CHANGELOG.md)
+[![Release](https://img.shields.io/badge/release-v0.4.2-blueviolet.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/)
 [![Code Style](https://img.shields.io/badge/code%20style-ruff-000000.svg)](https://github.com/astral-sh/ruff)
 [![Type Checked](https://img.shields.io/badge/types-mypy-blue.svg)](http://mypy-lang.org/)
 
 > [!NOTE]
-> ### 🚀 Release v0.4.1 Highlights
-> * **🎯 Accuracy & Noise Reduction**: Filtered false positive credentials in documentation and test/build artifacts; added `--include-tests-and-docs`; fixed `.gitignore` exclusions accounting.
-> * **🖥️ Terminal UI/UX Overhaul**: High-density warning table (2–3 lines per row), automated category aggregation for > 10 warnings, blocker separation, and actionable sticky bottom verdict card (`SHIP` / `FIX_FIRST` / `DONT_SHIP`).
-> * **🔍 Full Display Option**: Added `--all` (`-a`) flag to `cry scan` and `cry full` to disable truncation whenever deep inspection is required.
-> * **🧬 Enhanced AST Taint Tracking**: Intra-file taint propagation across string concatenation, f-strings, format strings, dictionary lookups, list indexes, and allowlist guards.
-> * **⚡ NoSQL & SSRF Detection**: Flagging unvalidated MongoDB `$where` and operator injection (`CWE-943`) and dynamic HTTP clients (`CWE-918`).
-> * **📊 Authentic Real-App Benchmarks**: Added OWASP NodeGoat real-app benchmark harness (`cry eval --real-apps`) with pinned commit ground truth.
+> ### 🚀 Release v0.4.2 Highlights
+> * **🎛️ Interactive Menu Scan Customization**: Options 1 (Quick Scan) and 2 (Full Project Audit) now feature interactive parameter customization—toggle `--include-vendor` (scanning `node_modules`, lockfiles, minified files), `--include-tests-and-docs`, terminal display mode (`--all`), and direct Markdown (`-m`) / JSON (`-o`) exports right inside the menu (`cry`).
+> * **🏃 Cross-Platform Zero-Virtualenv Runners**: Run CRY instantly without activating `.venv` via `.\cry.cmd` on Windows, `./scripts/cry.sh` on macOS/Linux, automated standalone single-file binary builds (`cry.exe`, `cry`), and official multi-stage Docker container.
+> * **🤖 Active Model Catalog & Provider Resilience**: Migrated Groq default to active high-throughput `openai/gpt-oss-20b`; added automatic JSON salvage from `failed_generation` and HTTP 400/422 retry; secondary OpenRouter fallback (`CRY_FAILOVER=on`) with Privacy Guard boundaries.
+> * **📊 Authentic Real-App Benchmarks**: Option 5 now features interactive selection between Real-App OWASP NodeGoat ground truth (`cry eval --real-apps`), synthetic regression suite, and side-by-side model comparison (`--compare`).
+> * **🔐 Security UX Enhancements**: Clear terminal hints for hidden API key entries during `cry configure` with masked key feedback; comprehensive cheat sheet in `cry guide`.
 >
 > See full details in [CHANGELOG.md](CHANGELOG.md).
 
@@ -462,6 +461,18 @@ Based on static analysis constraints and confirmed during the OWASP NodeGoat rea
 * **Local Inference (Ollama / vLLM)**: When using a local inference endpoint (`localhost` / `127.0.0.1`), model inference remains strictly local on your machine.
 * **Multi-Model Failover Boundaries**: Model failover (`CRY_FAILOVER=on`) only activates when explicitly enabled in `.env`, and strictly operates cloud-to-cloud. If your primary LLM is configured as a local endpoint, CRY's Privacy Guard permanently enforces isolation and will **never fail over from a local endpoint to a cloud endpoint**.
 * **DNS Ownership Verification**: Running `cry net TARGET --authorize` sends DNS-over-HTTPS (DoH) queries to **Cloudflare's public DNS service** (`https://cloudflare-dns.com/dns-query`) containing `name={hostname}&type=TXT`. No source code, project files, or credentials are ever sent to Cloudflare; only the target hostname being authorized is queried.
+
+---
+
+## 📜 Version History & Releases
+
+| Version | Release Date | Key Updates & Capabilities |
+| :--- | :--- | :--- |
+| **`v0.4.2`** | 2026-11-21 | **Interactive Menu Customization & Cross-Platform Runners**: Added scan parameter customization prompts to `cry` menu (`--include-vendor`, `--include-tests-and-docs`, `--all`, export to Markdown/JSON); zero-virtualenv runners (`cry.cmd`, `scripts/cry.sh`, PyInstaller binaries, Docker); Groq active model catalog migration (`openai/gpt-oss-20b`); OpenRouter secondary failover; terminal hidden key UX. |
+| **`v0.4.1`** | 2026-11-19 | **CLI Modularization & Real-App Harness**: Modular `cry/commands/` architecture; terminal warning rollup (< 10 rows); dual-stack IPv6 socket probing; intra-file AST taint tracking; NoSQL injection & SSRF rules; OWASP NodeGoat real-app benchmark harness with pinned commit ground truth. |
+| **`v0.4.0`** | 2026-11-18 | **Network Security & Failover**: Passive network footprint scanner (`cry net --footprint`); target authorization gate; multi-model failover with Privacy Guard; 32+ secrets rules & AI application security rules. |
+
+See [CHANGELOG.md](CHANGELOG.md) for the complete chronological change history.
 
 ---
 
