@@ -439,6 +439,212 @@ def analyze_taint_in_python(file_path: Path, target_line: int) -> TaintResult | 
         return None
 
 
+def _split_js_statements(line: str) -> list[str]:
+    """Split a JavaScript/TypeScript line into statements separated by semicolons outside quotes/templates."""
+    statements: list[str] = []
+    current: list[str] = []
+    in_quote: str | None = None
+    in_template: bool = False
+    escape = False
+
+    for ch in line:
+        if escape:
+            current.append(ch)
+            escape = False
+            continue
+
+        if ch == "\\":
+            current.append(ch)
+            escape = True
+            continue
+
+        if in_quote:
+            current.append(ch)
+            if ch == in_quote:
+                in_quote = None
+            continue
+
+        if in_template:
+            current.append(ch)
+            if ch == "`":
+                in_template = False
+            continue
+
+        if ch in ('"', "'"):
+            in_quote = ch
+            current.append(ch)
+        elif ch == "`":
+            in_template = True
+            current.append(ch)
+        elif ch == ";":
+            stmt = "".join(current).strip()
+            if stmt:
+                statements.append(stmt)
+            current = []
+        else:
+            current.append(ch)
+
+    stmt = "".join(current).strip()
+    if stmt:
+        statements.append(stmt)
+
+    return statements
+
+
+def _is_js_expr_sanitized(expr: str, sanitized_vars: set[str], tainted_map: dict[str, str]) -> bool:
+    """Check if a JavaScript expression represents a sanitized or safe value."""
+    s = expr.strip()
+    if not s:
+        return True
+
+    # 1. Constant numeric, boolean, null, undefined literals or static strings
+    if re.match(r"^[-+]?\d+(?:\.\d+)?$", s):
+        return True
+    if re.match(r"^(?:true|false|null|undefined)$", s, re.I):
+        return True
+    if (s.startswith('"') and s.endswith('"')) or (s.startswith("'") and s.endswith("'")):
+        return not any(s_src in s for s_src in ("req.", "${"))
+
+    # 2. Known sanitizer function calls or chained sanitizer methods
+    js_sanitizers_pattern = (
+        r"\b(?:parseInt|parseFloat|Number|String|DOMPurify\.sanitize|"
+        r"validator\.escape|validator\.toInt|validator\.isNumeric|validator\.isAlphanumeric|"
+        r"encodeURIComponent|escape)\s*\("
+    )
+    if re.search(js_sanitizers_pattern, s, re.I):
+        return True
+    if re.search(r"\.replace\s*\(\s*\/[^/]+\/\w*\s*,\s*['\"][^'\"]*['\"]\s*\)", s):
+        return True
+
+    # 3. Ternary expressions: cond ? branchA : branchB
+    if "?" in s and ":" in s:
+        q_idx = s.find("?")
+        colon_idx = s.rfind(":")
+        if 0 < q_idx < colon_idx:
+            branch_a = s[q_idx + 1 : colon_idx].strip()
+            branch_b = s[colon_idx + 1 :].strip()
+            return _is_js_expr_sanitized(
+                branch_a, sanitized_vars, tainted_map
+            ) and _is_js_expr_sanitized(branch_b, sanitized_vars, tainted_map)
+
+    # 4. Pure sanitized variable name
+    if s in sanitized_vars:
+        return True
+
+    # 5. If it references a known tainted variable or raw request object, it is untrusted
+    for t_var in tainted_map:
+        if re.search(rf"\b{re.escape(t_var)}\b", s):
+            return False
+    if re.search(r"\breq\.(?:query|body|params|headers)\b", s):
+        return False
+
+    return False
+
+
+def _process_js_statement(
+    stmt_clean: str,
+    tainted_map: dict[str, str],
+    sanitized_vars: set[str],
+) -> None:
+    """Track variable sanitization and taint propagation within a single JS statement."""
+    if not stmt_clean or stmt_clean.startswith(("//", "/*", "*")):
+        return
+
+    # 1. Assignment with sanitization or expression:
+    # const x = ... or let x = ... or var x = ... or x = ...
+    m_assign = re.search(
+        r"^(?:(?:const|let|var)\s+)?([a-zA-Z0-9_$]+)\s*=\s*(.+)$",
+        stmt_clean,
+    )
+    if m_assign:
+        lhs = m_assign.group(1).strip()
+        rhs = m_assign.group(2).strip()
+
+        if _is_js_expr_sanitized(rhs, sanitized_vars, tainted_map):
+            sanitized_vars.add(lhs)
+            tainted_map.pop(lhs, None)
+            return
+
+        # Check if RHS has direct request source: req.query.x, req.body.x, etc.
+        m_src = re.search(
+            r"(req\.(?:query|params|body|headers)[a-zA-Z0-9_$.?\[\]'\"]*)",
+            rhs,
+        )
+        if m_src:
+            tainted_map[lhs] = m_src.group(1)
+            sanitized_vars.discard(lhs)
+            return
+
+        # Check if RHS references any tainted variable
+        for t_var, t_src in list(tainted_map.items()):
+            if re.search(rf"\b{re.escape(t_var)}\b", rhs):
+                tainted_map[lhs] = f"{t_var} (from {t_src})"
+                sanitized_vars.discard(lhs)
+                return
+
+    # 2. Destructuring: const { id, name } = req.query
+    m_destruct = re.search(
+        r"(?:const|let|var)\s+\{([^}]+)\}\s*=\s*(req\.(?:query|params|body))",
+        stmt_clean,
+    )
+    if m_destruct:
+        fields = [f.strip() for f in m_destruct.group(1).split(",")]
+        for field in fields:
+            field_name = field.split(":")[0].strip()
+            if field_name:
+                tainted_map[field_name] = f"{m_destruct.group(2)}.{field_name}"
+                sanitized_vars.discard(field_name)
+        return
+
+    # 3. Object property assignment: d.k = p or d["k"] = p
+    m_prop = re.search(
+        r"([a-zA-Z0-9_$]+)(?:\.[a-zA-Z0-9_$]+|\[['\"][a-zA-Z0-9_$]+['\"]\])\s*=\s*(.+)",
+        stmt_clean,
+    )
+    if m_prop:
+        obj_name = m_prop.group(1).strip()
+        rhs_prop = m_prop.group(2).strip()
+        if _is_js_expr_sanitized(rhs_prop, sanitized_vars, tainted_map):
+            sanitized_vars.add(obj_name)
+            tainted_map.pop(obj_name, None)
+        else:
+            for t_var, t_src in list(tainted_map.items()):
+                if re.search(rf"\b{re.escape(t_var)}\b", rhs_prop):
+                    tainted_map[obj_name] = f"{t_var} (from {t_src})"
+                    sanitized_vars.discard(obj_name)
+
+    # 4. Guard and allowlist validation checks
+    for t_var in list(tainted_map.keys()):
+        guard_patterns = (
+            rf"""(?:isValid|isSafe|validate|isAllowed|check|validator\.isURL|isURL)[a-zA-Z0-9_$]*\s*\(\s*[^)]*\b{re.escape(t_var)}\b""",
+            rf"""(?:allowed|whitelist|allowlist|trusted)[a-zA-Z0-9_$]*\.(?:includes|indexOf|has)\s*\([^)]*\b{re.escape(t_var)}\b""",
+            rf"""\b{re.escape(t_var)}\b\s*===?\s*['"]""",
+        )
+        if any(re.search(pat, stmt_clean, re.IGNORECASE) for pat in guard_patterns):
+            sanitized_vars.add(t_var)
+            tainted_map.pop(t_var, None)
+
+    m_guard = re.search(
+        r"""(?:isValid|isSafe|validate|isAllowed|check|validator\.isURL|isURL)[a-zA-Z0-9_$]*\s*\(\s*([a-zA-Z0-9_$]+)""",
+        stmt_clean,
+        re.IGNORECASE,
+    )
+    if m_guard:
+        g_var = m_guard.group(1)
+        sanitized_vars.add(g_var)
+        tainted_map.pop(g_var, None)
+
+    m_allow = re.search(
+        r"""(?:allowed|whitelist|allowlist|trusted)[a-zA-Z0-9_$]*\.(?:includes|indexOf|has)\s*\(\s*([a-zA-Z0-9_$]+)""",
+        stmt_clean,
+        re.IGNORECASE,
+    )
+    if m_allow:
+        a_var = m_allow.group(1)
+        sanitized_vars.add(a_var)
+        tainted_map.pop(a_var, None)
+
+
 def analyze_taint_in_javascript(content: str, target_line: int) -> TaintResult | None:
     """Enhanced regex-structural dataflow analysis for JS/TS route handlers and sinks."""
     lines = content.splitlines()
@@ -454,120 +660,54 @@ def analyze_taint_in_javascript(content: str, target_line: int) -> TaintResult |
     tainted_map: dict[str, str] = {}
     sanitized_vars: set[str] = set()
 
-    js_sanitizers = (
-        "dompurify.sanitize",
-        "parseint",
-        "parsefloat",
-        "number",
-        "encodeuricomponent",
-        "validator.escape",
-        "escape",
-    )
-
     for p_line in preceding_lines:
         line_clean = p_line.strip()
         if not line_clean or line_clean.startswith(("//", "/*", "*")):
             continue
+        for stmt in _split_js_statements(line_clean):
+            _process_js_statement(stmt, tainted_map, sanitized_vars)
 
-        # 1. Sanitization: const clean = parseInt(req.query.id) or DOMPurify.sanitize(...)
-        m_san = re.search(
-            r"(?:const|let|var)\s+([a-zA-Z0-9_$]+)\s*=\s*(?:DOMPurify\.sanitize|parseInt|parseFloat|Number|encodeURIComponent|validator\.escape|escape)\s*\(",
-            line_clean,
-            re.IGNORECASE,
-        )
-        if m_san:
-            san_var = m_san.group(1)
-            sanitized_vars.add(san_var)
-            tainted_map.pop(san_var, None)
-            continue
+    # Process statements on target line: statements preceding the sink on the same line
+    target_stmts = _split_js_statements(target_content.strip())
+    sink_stmt = target_content
+    if len(target_stmts) > 1:
+        # Find sink statement
+        sink_idx = len(target_stmts) - 1
+        for idx, s in enumerate(target_stmts):
+            if re.search(r"\b(?:query|execute|raw|run|eval|exec|open|fs\.|send)\b", s):
+                sink_idx = idx
+                break
+        for idx in range(sink_idx):
+            _process_js_statement(target_stmts[idx], tainted_map, sanitized_vars)
+        sink_stmt = target_stmts[sink_idx]
 
-        # 2. Direct request source: const x = req.query.y or req.body['z'] or req.params.p
-        m_src = re.search(
-            r"(?:const|let|var)\s+([a-zA-Z0-9_$]+)\s*=\s*(req\.(?:query|params|body|headers)[a-zA-Z0-9_$.?\[\]'\"]*)",
-            line_clean,
-        )
-        if m_src:
-            tainted_map[m_src.group(1)] = m_src.group(2)
-            sanitized_vars.discard(m_src.group(1))
-            continue
-
-        # 3. Destructuring: const { id, name } = req.query
-        m_destruct = re.search(
-            r"(?:const|let|var)\s+\{([^}]+)\}\s*=\s*(req\.(?:query|params|body))",
-            line_clean,
-        )
-        if m_destruct:
-            fields = [f.strip() for f in m_destruct.group(1).split(",")]
-            for field in fields:
-                field_name = field.split(":")[0].strip()
-                if field_name:
-                    tainted_map[field_name] = f"{m_destruct.group(2)}.{field_name}"
-            continue
-
-        # 4. Taint propagation through concatenation, template literals, objects, or aliases
-        for t_var, t_src in list(tainted_map.items()):
-            pattern = rf"\b{re.escape(t_var)}\b"
-            if re.search(pattern, line_clean):
-                # Assignment target: const q = ...
-                m_assign = re.search(
-                    r"(?:const|let|var)\s+([a-zA-Z0-9_$]+)\s*=\s*(.+)",
-                    line_clean,
-                )
-                if m_assign:
-                    lhs = m_assign.group(1)
-                    rhs = m_assign.group(2)
-                    if any(san in rhs.lower() for san in js_sanitizers):
-                        sanitized_vars.add(lhs)
-                        tainted_map.pop(lhs, None)
-                    else:
-                        tainted_map[lhs] = f"{t_var} (from {t_src})"
-                        sanitized_vars.discard(lhs)
-
-                # Object/property assignment: d.k = p or d["k"] = p
-                m_prop = re.search(
-                    r"([a-zA-Z0-9_$]+)(?:\.[a-zA-Z0-9_$]+|\[['\"][a-zA-Z0-9_$]+['\"]\])\s*=\s*(.+)",
-                    line_clean,
-                )
-                if m_prop:
-                    obj_name = m_prop.group(1)
-                    tainted_map[obj_name] = f"{t_var} (from {t_src})"
-
-        # 5. Allowlist & guard validation checks in JS/TS
-        # e.g. if (!isValidUrl(url)), if (ALLOWED_HOSTS.includes(url)), if (!whitelist.includes(url))
-        for t_var in list(tainted_map.keys()):
-            guard_patterns = (
-                rf"""(?:isValid|isSafe|validate|isAllowed|check|validator\.isURL|isURL)[a-zA-Z0-9_$]*\s*\(\s*[^)]*\b{re.escape(t_var)}\b""",
-                rf"""(?:allowed|whitelist|allowlist|trusted)[a-zA-Z0-9_$]*\.(?:includes|indexOf|has)\s*\([^)]*\b{re.escape(t_var)}\b""",
-                rf"""\b{re.escape(t_var)}\b\s*===\s*['"]""",
+    # Evaluate sink_stmt
+    # 1. Template literal interpolations: `...${expr}...`
+    interpolations = re.findall(r"\$\{([^}]+)\}", sink_stmt)
+    if interpolations:
+        all_safe = True
+        for interp in interpolations:
+            if not _is_js_expr_sanitized(interp, sanitized_vars, tainted_map):
+                all_safe = False
+                break
+        if all_safe:
+            return TaintResult(
+                is_tainted=False,
+                confidence=0.20,
+                sanitizer="sanitized-template-interpolation",
+                explanation="All expressions inside template literal at sink are sanitized.",
             )
-            if any(re.search(pat, line_clean, re.IGNORECASE) for pat in guard_patterns):
-                sanitized_vars.add(t_var)
-                tainted_map.pop(t_var, None)
+        else:
+            return TaintResult(
+                is_tainted=True,
+                confidence=0.98,
+                source="unvalidated-template-expression",
+                explanation="Untrusted input in template expression flows into sink.",
+            )
 
-        m_guard = re.search(
-            r"""(?:isValid|isSafe|validate|isAllowed|check|validator\.isURL|isURL)[a-zA-Z0-9_$]*\s*\(\s*([a-zA-Z0-9_$]+)""",
-            line_clean,
-            re.IGNORECASE,
-        )
-        if m_guard:
-            g_var = m_guard.group(1)
-            sanitized_vars.add(g_var)
-            tainted_map.pop(g_var, None)
-
-        m_allow = re.search(
-            r"""(?:allowed|whitelist|allowlist|trusted)[a-zA-Z0-9_$]*\.(?:includes|indexOf|has)\s*\(\s*([a-zA-Z0-9_$]+)""",
-            line_clean,
-            re.IGNORECASE,
-        )
-        if m_allow:
-            a_var = m_allow.group(1)
-            sanitized_vars.add(a_var)
-            tainted_map.pop(a_var, None)
-
-    # Target line evaluation
-    # Check if target line uses a sanitized variable
+    # 2. Check if sink_stmt uses a sanitized variable
     for s_var in sanitized_vars:
-        if re.search(rf"\b{re.escape(s_var)}\b", target_content):
+        if re.search(rf"\b{re.escape(s_var)}\b", sink_stmt):
             return TaintResult(
                 is_tainted=False,
                 confidence=0.20,
@@ -575,11 +715,11 @@ def analyze_taint_in_javascript(content: str, target_line: int) -> TaintResult |
                 explanation=f"JavaScript/TypeScript variable '{s_var}' was sanitized before execution.",
             )
 
-    # Check if target line has pure constant string passed to sink
+    # 3. Check if target statement has pure constant string passed to sink
     if re.search(
         r"""\b(?:eval|exec|execute|query|raw|open|fs\.[a-zA-Z0-9]+)\s*\(\s*['"][^'"]*['"]\s*\)""",
-        target_content,
-    ) and not re.search(r"""\+|\$\{|\breq\.""", target_content):
+        sink_stmt,
+    ) and not re.search(r"""\+|\$\{|\breq\.""", sink_stmt):
         return TaintResult(
             is_tainted=False,
             confidence=0.15,
@@ -587,9 +727,9 @@ def analyze_taint_in_javascript(content: str, target_line: int) -> TaintResult |
             explanation="Static string literal with no variable concatenation.",
         )
 
-    # Check if target line uses tainted variable or object property
+    # 4. Check if sink_stmt uses tainted variable or object property
     for t_var, t_src in tainted_map.items():
-        if re.search(rf"\b{re.escape(t_var)}\b", target_content):
+        if re.search(rf"\b{re.escape(t_var)}\b", sink_stmt):
             return TaintResult(
                 is_tainted=True,
                 confidence=0.96,
@@ -598,12 +738,19 @@ def analyze_taint_in_javascript(content: str, target_line: int) -> TaintResult |
                 explanation=f"Untrusted request parameter '{t_src}' flows into '{t_var}' on line {target_line}.",
             )
 
-    # Check for direct req.query / req.params on the target line itself
+    # 5. Check for direct req.query / req.params on the sink statement
     m_direct = re.search(
         r"(req\.(?:query|params|body)(?:\.[a-zA-Z0-9_$]+|\[['\"][a-zA-Z0-9_$]+['\"]\])?)",
-        target_content,
+        sink_stmt,
     )
     if m_direct:
+        if _is_js_expr_sanitized(sink_stmt, sanitized_vars, tainted_map):
+            return TaintResult(
+                is_tainted=False,
+                confidence=0.20,
+                sanitizer="inline-sanitizer",
+                explanation="Request input was sanitized inline before sink execution.",
+            )
         return TaintResult(
             is_tainted=True,
             confidence=0.98,

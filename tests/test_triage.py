@@ -172,22 +172,19 @@ def test_extract_llm_triage_results_handles_all_shapes() -> None:
 
 def test_settings_get_fallback_candidates() -> None:
     """Settings must provide prioritized alternative models excluding current active model."""
-    from cry.config import settings
+    from cry.config import Settings, settings
 
-    # Groq endpoint fallback candidates
-    groq_fallbacks = settings.get_fallback_candidates(
-        base_url="https://api.groq.com/openai/v1", current_model="openai/gpt-oss-120b"
-    )
-    assert "openai/gpt-oss-120b" not in groq_fallbacks
-    assert "qwen/qwen3.8-27b" in groq_fallbacks
-    assert "llama-3.1-8b-instant" in groq_fallbacks
+    orig_fallbacks = list(Settings.FALLBACK_MODELS)
+    try:
+        Settings.FALLBACK_MODELS = ["model-candidate-b", "model-candidate-c"]
+        candidates = settings.get_fallback_candidates(current_model="model-candidate-a")
+        assert candidates == ["model-candidate-b", "model-candidate-c"]
 
-    # OpenAI endpoint fallback candidates
-    openai_fallbacks = settings.get_fallback_candidates(
-        base_url="https://api.openai.com/v1", current_model="gpt-4o"
-    )
-    assert "gpt-4o" not in openai_fallbacks
-    assert "gpt-4o-mini" in openai_fallbacks
+        # Current model excluded if in list
+        candidates_excluding = settings.get_fallback_candidates(current_model="model-candidate-b")
+        assert candidates_excluding == ["model-candidate-c"]
+    finally:
+        Settings.FALLBACK_MODELS = orig_fallbacks
 
 
 def _run_coroutine_sync(coro: Any) -> Any:
@@ -205,30 +202,29 @@ def _run_coroutine_sync(coro: Any) -> Any:
         except StopIteration as e:
             stack.pop()
             result = e.value
-    return result
+        return result
 
 
 def test_llm_client_dynamic_model_failover_on_429() -> None:
-    """Client must dynamically fail over to fallback model when primary model hits HTTP 429 rate limit."""
+    """Client must dynamically fail over to fallback models in order when primary model hits HTTP 429."""
     import httpx
 
     client = LLMClient(
-        base_url="https://api.groq.com/openai/v1",
-        api_key="gsk_test_mock_12345",
-        model="openai/gpt-oss-120b",
-        fallback_models=["qwen/qwen3.8-27b"],
+        base_url="https://api.example.com/v1",
+        api_key="mock_test_key_12345",
+        model="primary-model-a",
+        fallback_models=["fallback-model-b", "fallback-model-c"],
         max_retries=1,
     )
 
-    req_count = 0
+    models_attempted: list[str] = []
 
     async def mock_send(
         url: str, headers: dict[str, str], payload: dict[str, Any]
     ) -> httpx.Response:
-        nonlocal req_count
-        req_count += 1
         model_sent = payload.get("model", "")
-        if model_sent == "openai/gpt-oss-120b":
+        models_attempted.append(model_sent)
+        if model_sent == "primary-model-a":
             # Primary model hits rate limit
             return httpx.Response(
                 status_code=429,
@@ -253,10 +249,10 @@ def test_llm_client_dynamic_model_failover_on_429() -> None:
     )
 
     assert data == {"triage_results": []}
-    assert client.model == "qwen/qwen3.8-27b"  # Model updated to working fallback
+    assert client.model == "fallback-model-b"  # Model updated to first working fallback in order
+    assert models_attempted == ["primary-model-a", "fallback-model-b"]
     assert len(client.switched_models_log) > 0
-    assert "openai/gpt-oss-120b" in client.switched_models_log[0]
-    assert req_count == 2
+    assert "primary-model-a" in client.switched_models_log[0]
 
 
 def test_llm_client_dynamic_model_failover_on_404() -> None:
@@ -264,10 +260,10 @@ def test_llm_client_dynamic_model_failover_on_404() -> None:
     import httpx
 
     client = LLMClient(
-        base_url="https://api.groq.com/openai/v1",
-        api_key="gsk_test_mock_12345",
-        model="retired/legacy-model-v1",
-        fallback_models=["openai/gpt-oss-120b"],
+        base_url="https://api.example.com/v1",
+        api_key="mock_test_key_12345",
+        model="retired-legacy-model-v1",
+        fallback_models=["fallback-model-active"],
         max_retries=1,
     )
 
@@ -296,8 +292,98 @@ def test_llm_client_dynamic_model_failover_on_404() -> None:
     )
 
     assert data == {"triage_results": []}
-    assert client.model == "openai/gpt-oss-120b"
+    assert client.model == "fallback-model-active"
     assert len(client.switched_models_log) > 0
+
+
+def test_llm_client_dynamic_model_failover_skip_unavailable() -> None:
+    """Client must skip unavailable/decommissioned models (HTTP 404) and continue down fallback order."""
+    import httpx
+
+    client = LLMClient(
+        base_url="https://api.example.com/v1",
+        api_key="mock_test_key_12345",
+        model="primary-model-a",
+        fallback_models=["fallback-unavailable-b", "fallback-working-c"],
+        max_retries=1,
+    )
+
+    models_attempted: list[str] = []
+
+    async def mock_send(
+        url: str, headers: dict[str, str], payload: dict[str, Any]
+    ) -> httpx.Response:
+        model_sent = payload.get("model", "")
+        models_attempted.append(model_sent)
+        if model_sent == "primary-model-a":
+            return httpx.Response(
+                status_code=429,
+                headers={"retry-after": "0.1"},
+                json={"error": {"message": "Rate limit"}},
+                request=httpx.Request("POST", url),
+            )
+        elif model_sent == "fallback-unavailable-b":
+            return httpx.Response(
+                status_code=404,
+                json={"error": {"message": "Model not found"}},
+                request=httpx.Request("POST", url),
+            )
+        return httpx.Response(
+            status_code=200,
+            json={
+                "choices": [{"message": {"content": '{"triage_results": []}'}}],
+                "usage": {"prompt_tokens": 12, "completion_tokens": 6, "total_tokens": 18},
+            },
+            request=httpx.Request("POST", url),
+        )
+
+    client._send_request = mock_send  # type: ignore[method-assign]
+    data, usage = _run_coroutine_sync(
+        client.chat_completion_json(system_prompt="sys", user_prompt="user")
+    )
+
+    assert data == {"triage_results": []}
+    assert client.model == "fallback-working-c"
+    assert models_attempted == ["primary-model-a", "fallback-unavailable-b", "fallback-working-c"]
+
+
+def test_scan_validate_configured_fallbacks_warning() -> None:
+    """Scan must warn visibly once when a configured fallback model is not in the provider catalog."""
+    from unittest.mock import patch
+
+    from rich.console import Console
+
+    from cry.commands.scan import _fallback_warned_models, validate_configured_fallbacks
+
+    _fallback_warned_models.clear()
+    rec_console = Console(record=True)
+
+    with patch(
+        "cry.commands.check._probe_provider_models",
+        return_value=(True, ["model-verified-1", "model-verified-2"], "catalog ok"),
+    ):
+        # 1. Fallback not in catalog emits visible warning
+        missing = validate_configured_fallbacks(
+            base_url="https://api.example.com/v1",
+            api_key="mock_key",
+            fallback_models=["model-missing-x"],
+            console=rec_console,
+        )
+        assert missing == ["model-missing-x"]
+        out = rec_console.export_text()
+        assert "Warning" in out
+        assert "model-missing-x" in out
+
+        # 2. Emitted once only (subsequent call does not duplicate warning)
+        rec_console_2 = Console(record=True)
+        missing_2 = validate_configured_fallbacks(
+            base_url="https://api.example.com/v1",
+            api_key="mock_key",
+            fallback_models=["model-missing-x"],
+            console=rec_console_2,
+        )
+        assert missing_2 == ["model-missing-x"]
+        assert rec_console_2.export_text() == ""
 
 
 def test_llm_client_retry_round_after_all_models_throttled() -> None:

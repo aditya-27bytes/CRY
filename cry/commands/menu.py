@@ -12,6 +12,7 @@ from rich.table import Table
 from cry import __version__
 from cry.commands.check import run_check
 from cry.commands.eval import run_eval
+from cry.commands.fix import run_fix
 from cry.commands.net import run_net
 from cry.commands.rules import run_list_rules, run_test_rules
 from cry.commands.scan import run_scan
@@ -39,7 +40,7 @@ def print_banner(console: Console) -> None:
 def run_guide(console: Console) -> None:
     """Print the quickstart guide and CLI command cheat sheet."""
     guide_table = Table(
-        title="CRY CLI Command Reference (v0.4.2)",
+        title=f"CRY CLI Command Reference (v{__version__})",
         border_style="cyan",
         show_lines=True,
         expand=True,
@@ -95,17 +96,71 @@ def run_guide(console: Console) -> None:
         "cry full --include-tests-and-docs",
     )
     guide_table.add_row(
-        "cry scan --exclude <globs>",
-        "Exclude paths/files from scanning (in addition to .cryignore)",
-        'cry scan --exclude "tests/**,vendor/**"',
+        "cry scan --no-ai", "Fast offline scan without calling LLM", "cry scan --no-ai"
     )
     guide_table.add_row(
-        "cry scan --no-ai", "Fast offline scan without calling LLM", "cry scan --no-ai"
+        "cry scan --fail-on <policy>",
+        "CI gate threshold: blocker (exit 2; default), warning (exit 1/2), or never (exit 0)",
+        "cry scan --fail-on blocker",
+    )
+    guide_table.add_row(
+        "cry scan --ci",
+        "Non-interactive plain CI output with deterministic finding ordering",
+        "cry scan --ci",
+    )
+    guide_table.add_row(
+        "cry scan --changed-only [ref]",
+        "Scans only files modified/staged relative to Git ref (auto, main, HEAD~1)",
+        "cry scan --changed-only origin/main",
     )
     guide_table.add_row(
         "cry scan -m <file>", "Exports findings to Markdown", "cry scan -m AUDIT.md"
     )
     guide_table.add_row("cry scan -o <file>", "Exports findings to JSON", "cry scan -o report.json")
+    guide_table.add_row(
+        "cry scan --format sarif -o <file>",
+        "Exports findings as OASIS SARIF 2.1.0 for GitHub Code Scanning alerts",
+        "cry scan --format sarif -o results.sarif",
+    )
+
+    # Baselines & Suppressions
+    guide_table.add_row(
+        "cry baseline create [target]",
+        "Creates cryptographic baseline snapshot (.cry-baseline.json) of current findings",
+        "cry baseline create .",
+    )
+    guide_table.add_row(
+        "cry scan --baseline <file>",
+        "Scans repository ignoring previously baselined vulnerabilities",
+        "cry scan --baseline .cry-baseline.json",
+    )
+    guide_table.add_row(
+        "cry scan --show-suppressed",
+        "Displays inline suppressed and baselined findings with explanations in terminal",
+        "cry scan --show-suppressed",
+    )
+
+    # Automated Remediation & PR Gating
+    guide_table.add_row(
+        "cry fix [target]",
+        "Interactively preview unified diffs and apply automated code replacements",
+        "cry fix .",
+    )
+    guide_table.add_row(
+        "cry fix --dry-run",
+        "Inspect unified diffs without modifying files on disk",
+        "cry fix --dry-run",
+    )
+    guide_table.add_row(
+        "cry fix --yes",
+        "Batch apply all recommended code replacements without interactive prompt",
+        "cry fix --yes",
+    )
+    guide_table.add_row(
+        "cry pr-comment",
+        "Post or update sticky security verdict comment on a GitHub Pull Request",
+        "cry pr-comment --report report.json --pr 42",
+    )
 
     # Network & Host Intelligence
     guide_table.add_row(
@@ -277,6 +332,11 @@ def run_configure_wizard(console: Console) -> None:
         secondary_key = Prompt.ask("Enter secondary API Key", password=True, default="")
         secondary_model = Prompt.ask("Enter secondary model identifier")
 
+    user_fallbacks = Prompt.ask(
+        "Enter comma-separated fallback models within provider (optional, press Enter to skip)",
+        default="",
+    )
+
     failover_toggle = Prompt.ask(
         "Enable automatic model failover on rate limits or downtime? (CRY_FAILOVER)",
         choices=["on", "off"],
@@ -288,7 +348,7 @@ def run_configure_wizard(console: Console) -> None:
         f"CRY_LLM_BASE_URL={primary_url}",
         f"CRY_LLM_API_KEY={primary_key}",
         f"CRY_LLM_MODEL={primary_model}",
-        "CRY_LLM_FALLBACK_MODELS=qwen/qwen3.8-27b,openai/gpt-oss-20b,openai/gpt-oss-120b,llama-3.3-70b-versatile",
+        f"CRY_LLM_FALLBACK_MODELS={user_fallbacks}",
     ]
     if secondary_url:
         env_lines.append(f"CRY_SECONDARY_BASE_URL={secondary_url}")
@@ -313,11 +373,11 @@ def run_configure_wizard(console: Console) -> None:
 
 def _prompt_scan_options(
     console: Console,
-) -> tuple[bool, bool, bool, Path | None, Path | None, bool]:
-    """Prompt user for scan parameters: AI triage, vendor exclusions, test fixtures, report exports, and terminal display."""
+) -> tuple[bool, bool, bool, Path | None, Path | None, bool, str | None, Path | None]:
+    """Prompt user for scan parameters: AI triage, vendor exclusions, test fixtures, report exports, baseline, and SARIF."""
     use_ai = Confirm.ask("Enable AI triage reasoning?", default=settings.has_valid_llm_config())
     custom_opts = Confirm.ask(
-        "Configure advanced scan options (vendor inclusion, test audits, file exports)?",
+        "Configure advanced scan options (vendor inclusion, test audits, file exports, baseline)?",
         default=False,
     )
     include_vendor = False
@@ -325,6 +385,8 @@ def _prompt_scan_options(
     show_all = False
     markdown_output: Path | None = None
     json_output: Path | None = None
+    baseline_path: str | None = None
+    sarif_output: Path | None = None
 
     if custom_opts:
         include_vendor = Confirm.ask(
@@ -339,19 +401,48 @@ def _prompt_scan_options(
             "Display all findings in terminal without compacting/truncation (--all)?",
             default=False,
         )
+        if Path(".cry-baseline.json").exists():
+            use_bl = Confirm.ask(
+                "Filter findings using existing baseline snapshot (.cry-baseline.json)?",
+                default=True,
+            )
+            if use_bl:
+                baseline_path = ".cry-baseline.json"
+        else:
+            custom_bl = Confirm.ask(
+                "Filter findings using a baseline snapshot (--baseline)?",
+                default=False,
+            )
+            if custom_bl:
+                baseline_path = Prompt.ask(
+                    "Enter baseline JSON file path", default=".cry-baseline.json"
+                )
+
         export_choice = Prompt.ask(
             "Export report to file?",
-            choices=["none", "markdown", "json", "both"],
+            choices=["none", "markdown", "json", "sarif", "all"],
             default="none",
         )
-        if export_choice in ("markdown", "both"):
+        if export_choice in ("markdown", "all"):
             md_path = Prompt.ask("Enter Markdown export filename", default="AUDIT.md")
             markdown_output = Path(md_path)
-        if export_choice in ("json", "both"):
+        if export_choice in ("json", "all"):
             js_path = Prompt.ask("Enter JSON export filename", default="report.json")
             json_output = Path(js_path)
+        if export_choice in ("sarif", "all"):
+            sarif_p = Prompt.ask("Enter SARIF export filename", default="results.sarif")
+            sarif_output = Path(sarif_p)
 
-    return use_ai, include_vendor, include_tests_and_docs, markdown_output, json_output, show_all
+    return (
+        use_ai,
+        include_vendor,
+        include_tests_and_docs,
+        markdown_output,
+        json_output,
+        show_all,
+        baseline_path,
+        sarif_output,
+    )
 
 
 def run_interactive_menu(console: Console) -> None:
@@ -416,7 +507,17 @@ def run_interactive_menu(console: Console) -> None:
         menu_table.add_row(
             "[8]", "Quickstart Guide", "Show terminal cheat sheet and CLI usage examples"
         )
-        menu_table.add_row("[9]", "Exit", "Close CRY")
+        menu_table.add_row(
+            "[9]",
+            "Automated Fix (Remediate)",
+            "Interactively preview unified diffs and apply fixes (cry fix)",
+        )
+        menu_table.add_row(
+            "[10]",
+            "Baseline Snapshot",
+            "Create or update .cry-baseline.json snapshot of current findings",
+        )
+        menu_table.add_row("[11]", "Exit", "Close CRY (or 0 / q)")
 
         console.print(menu_table)
         console.print()
@@ -424,7 +525,7 @@ def run_interactive_menu(console: Console) -> None:
         try:
             choice = Prompt.ask(
                 "[bold cyan]Select an option[/bold cyan]",
-                choices=["1", "2", "3", "4", "5", "6", "7", "8", "9"],
+                choices=["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "0", "q"],
                 default="1",
             )
         except (KeyboardInterrupt, EOFError):
@@ -436,7 +537,9 @@ def run_interactive_menu(console: Console) -> None:
                 "[bold]Enter local path (file/folder) or public Git URL[/bold]",
                 default=".",
             )
-            use_ai, inc_vendor, inc_tests, md_out, js_out, show_all = _prompt_scan_options(console)
+            use_ai, inc_vendor, inc_tests, md_out, js_out, show_all, bl_path, sarif_out = (
+                _prompt_scan_options(console)
+            )
             run_scan(
                 target=target_str,
                 full=False,
@@ -450,11 +553,16 @@ def run_interactive_menu(console: Console) -> None:
                 include_tests_and_docs=inc_tests,
                 console=console,
                 show_all_in_terminal=show_all,
+                fail_on="never",
+                baseline=bl_path,
+                sarif_output=sarif_out,
             )
             Prompt.ask("\n[dim]Press Enter to return to menu...[/dim]")
 
         elif choice == "2":
-            use_ai, inc_vendor, inc_tests, md_out, js_out, show_all = _prompt_scan_options(console)
+            use_ai, inc_vendor, inc_tests, md_out, js_out, show_all, bl_path, sarif_out = (
+                _prompt_scan_options(console)
+            )
             run_scan(
                 target=".",
                 full=True,
@@ -468,6 +576,9 @@ def run_interactive_menu(console: Console) -> None:
                 include_tests_and_docs=inc_tests,
                 console=console,
                 show_all_in_terminal=show_all,
+                fail_on="never",
+                baseline=bl_path,
+                sarif_output=sarif_out,
             )
             Prompt.ask("\n[dim]Press Enter to return to menu...[/dim]")
 
@@ -619,5 +730,31 @@ def run_interactive_menu(console: Console) -> None:
             Prompt.ask("\n[dim]Press Enter to return to menu...[/dim]")
 
         elif choice == "9":
+            fix_target = Prompt.ask("[bold]Enter target path to remediate[/bold]", default=".")
+            is_dry = Confirm.ask(
+                "Dry run only (preview diffs without modifying files)?", default=False
+            )
+            run_fix(target=fix_target, dry_run=is_dry, yes=False, console=console)
+            Prompt.ask("\n[dim]Press Enter to return to menu...[/dim]")
+
+        elif choice == "10":
+            target_str = Prompt.ask(
+                "[bold]Enter target directory to baseline[/bold]",
+                default=".",
+            )
+            try:
+                from cry.commands.baseline import baseline_create
+
+                baseline_create(
+                    target=target_str,
+                    output=None,
+                    include_vendor=False,
+                    include_tests_and_docs=False,
+                )
+            except Exception as e:
+                console.print(f"[bold red]Baseline generation error: {e}[/bold red]")
+            Prompt.ask("\n[dim]Press Enter to return to menu...[/dim]")
+
+        elif choice in ("11", "0", "q"):
             console.print("[bold cyan]Happy shipping! 🚀[/bold cyan]")
             break

@@ -1,6 +1,6 @@
 {
   "suite": "real_apps_benchmark",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "results": [
     {
       "name": "OWASP NodeGoat",
@@ -14,6 +14,268 @@
       "expected_totals": {
         "blockers": 7,
         "warnings": 4
+      },
+      "regression_snapshot": {
+        "passed": true,
+        "diffs": [],
+        "actual_totals": {
+          "blockers": 7,
+          "warnings": 4
+        },
+        "expected_totals": {
+          "blockers": 7,
+          "warnings": 4
+        }
+      },
+      "ground_truth_evaluation": {
+        "confirmed_count": 16,
+        "found_count": 5,
+        "missed_count": 11,
+        "recall_percent": 31.25,
+        "known_bugs_found": [
+          {
+            "id": "NG-VULN-001",
+            "name": "Hardcoded Server SSL Private Key",
+            "file": "artifacts/cert/server.key",
+            "line_start": 1,
+            "line_end": 28,
+            "category": "SECRET_EXPOSURE",
+            "cwe_id": "CWE-321",
+            "status": "confirmed",
+            "source_reference": "server.js lines 23-28 (fs.readFileSync server.key), artifacts/cert/server.key, A6 tutorial",
+            "detected_as": {
+              "title": "Private Key (RSA/EC/DSA/SSH)",
+              "file": "artifacts/cert/server.key",
+              "line": 1,
+              "cwe": "CWE-321"
+            }
+          },
+          {
+            "id": "NG-VULN-002",
+            "name": "NoSQL Injection via $where Clause",
+            "file": "app/data/allocations-dao.js",
+            "line_start": 72,
+            "line_end": 80,
+            "category": "INJECTION",
+            "cwe_id": "CWE-943",
+            "status": "confirmed",
+            "source_reference": "allocations-dao.js lines 72-80 ($where string interpolation with threshold), A1-2 tutorial",
+            "detected_as": {
+              "title": "NoSQL Injection via $where Clause",
+              "file": "app/data/allocations-dao.js",
+              "line": 73,
+              "cwe": "CWE-943"
+            }
+          },
+          {
+            "id": "NG-VULN-003",
+            "name": "Server-Side Code Execution via eval() on Contributions",
+            "file": "app/routes/contributions.js",
+            "line_start": 30,
+            "line_end": 35,
+            "category": "INJECTION",
+            "cwe_id": "CWE-95",
+            "status": "confirmed",
+            "source_reference": "contributions.js lines 30-34 (preTax, afterTax, roth eval), A1-1 SSJS injection tutorial",
+            "detected_as": {
+              "title": "Use of eval() or exec() on Dynamic Input",
+              "file": "app/routes/contributions.js",
+              "line": 32,
+              "cwe": "CWE-95"
+            }
+          },
+          {
+            "id": "NG-VULN-004",
+            "name": "Server-Side Request Forgery (SSRF) via Dynamic HTTP Client",
+            "file": "app/routes/research.js",
+            "line_start": 13,
+            "line_end": 18,
+            "category": "INJECTION",
+            "cwe_id": "CWE-918",
+            "status": "confirmed",
+            "source_reference": "research.js lines 13-18 (needle.get with req.query.url), ssrf.html tutorial",
+            "detected_as": {
+              "title": "Server-Side Request Forgery (SSRF) via Dynamic HTTP Client",
+              "file": "app/routes/research.js",
+              "line": 16,
+              "cwe": "CWE-918"
+            }
+          },
+          {
+            "id": "NG-VULN-011",
+            "name": "Open Redirect via /learn Route",
+            "file": "app/routes/index.js",
+            "line_start": 70,
+            "line_end": 74,
+            "category": "MISCONFIGURATION",
+            "cwe_id": "CWE-601",
+            "status": "confirmed",
+            "source_reference": "index.js lines 70-74 (res.redirect(req.query.url)), A10 tutorial",
+            "detected_as": {
+              "title": "Potential Open Redirect",
+              "file": "app/routes/index.js",
+              "line": 72,
+              "cwe": "CWE-601"
+            }
+          }
+        ],
+        "known_bugs_missed": [
+          {
+            "id": "NG-VULN-005",
+            "name": "Disabled CSRF Protection",
+            "file": "server.js",
+            "line_start": 7,
+            "line_end": 120,
+            "category": "MISCONFIGURATION",
+            "cwe_id": "CWE-352",
+            "status": "confirmed",
+            "source_reference": "server.js line 7 (// const csrf = require('csurf')) and lines 112-120 (commented out app.use(csrf())), A8 tutorial"
+          },
+          {
+            "id": "NG-VULN-006",
+            "name": "Disabled Security Headers (Helmet and nosniff commented out)",
+            "file": "server.js",
+            "line_start": 10,
+            "line_end": 75,
+            "category": "MISCONFIGURATION",
+            "cwe_id": "CWE-693",
+            "status": "confirmed",
+            "source_reference": "server.js line 10 (// const helmet), line 14 (// const nosniff), lines 40-75 (commented out helmet middleware), A5 tutorial"
+          },
+          {
+            "id": "NG-VULN-007",
+            "name": "Insecure Session Cookie Configuration (Missing httpOnly and secure flags)",
+            "file": "server.js",
+            "line_start": 86,
+            "line_end": 110,
+            "category": "MISCONFIGURATION",
+            "cwe_id": "CWE-1004",
+            "status": "confirmed",
+            "source_reference": "server.js lines 99-108 (commented out cookie: { httpOnly: true, secure: true }), A3 / A5 tutorial"
+          },
+          {
+            "id": "NG-VULN-008",
+            "name": "Template Engine Autoescape Disabled Globally",
+            "file": "server.js",
+            "line_start": 136,
+            "line_end": 144,
+            "category": "INJECTION",
+            "cwe_id": "CWE-79",
+            "status": "confirmed",
+            "source_reference": "server.js lines 136-143 (swig.setDefaults({ autoescape: false })), A3 tutorial"
+          },
+          {
+            "id": "NG-VULN-009",
+            "name": "Insecure Direct Object Reference (IDOR) on Allocations",
+            "file": "app/routes/allocations.js",
+            "line_start": 16,
+            "line_end": 22,
+            "category": "AUTHORIZATION",
+            "cwe_id": "CWE-639",
+            "status": "confirmed",
+            "source_reference": "allocations.js lines 16-22 (userId from req.params without session check), A4 tutorial"
+          },
+          {
+            "id": "NG-VULN-010",
+            "name": "Missing Function Level Access Control on /benefits",
+            "file": "app/routes/index.js",
+            "line_start": 56,
+            "line_end": 62,
+            "category": "AUTHORIZATION",
+            "cwe_id": "CWE-862",
+            "status": "confirmed",
+            "source_reference": "index.js lines 56-62 (isAdmin middleware omitted from /benefits route), A7 tutorial"
+          },
+          {
+            "id": "NG-VULN-012",
+            "name": "Context Mismatched XSS Encoding in Profile Website",
+            "file": "app/routes/profile.js",
+            "line_start": 20,
+            "line_end": 30,
+            "category": "INJECTION",
+            "cwe_id": "CWE-79",
+            "status": "confirmed",
+            "source_reference": "profile.js lines 20-30 (ESAPI.encoder().encodeForHTML in URL context), A3 tutorial"
+          },
+          {
+            "id": "NG-VULN-013",
+            "name": "Stored XSS via Unescaped Markdown in Memos",
+            "file": "app/views/memos.html",
+            "line_start": 28,
+            "line_end": 35,
+            "category": "INJECTION",
+            "cwe_id": "CWE-79",
+            "status": "confirmed",
+            "source_reference": "memos.html lines 28-35 ({{ marked(doc.memo) }} rendered with swig autoescape false), A3 / A9 tutorial"
+          },
+          {
+            "id": "NG-VULN-014",
+            "name": "Plaintext Password Storage in Database",
+            "file": "app/data/user-dao.js",
+            "line_start": 20,
+            "line_end": 30,
+            "category": "AUTHENTICATION",
+            "cwe_id": "CWE-256",
+            "status": "confirmed",
+            "source_reference": "user-dao.js lines 20-28 (unhashed password passed to usersCol.insert), A2-1 tutorial"
+          },
+          {
+            "id": "NG-VULN-015",
+            "name": "Regular Expression Denial of Service (ReDoS) in Profile Routing Number",
+            "file": "app/routes/profile.js",
+            "line_start": 48,
+            "line_end": 55,
+            "category": "MISCONFIGURATION",
+            "cwe_id": "CWE-1333",
+            "status": "confirmed",
+            "source_reference": "profile.js line 51 (const regexPattern = /([0-9]+)+\\#/), redos.html tutorial"
+          },
+          {
+            "id": "NG-VULN-016",
+            "name": "Log Injection / Forging via Unescaped User Input",
+            "file": "app/routes/session.js",
+            "line_start": 56,
+            "line_end": 62,
+            "category": "INJECTION",
+            "cwe_id": "CWE-117",
+            "status": "confirmed",
+            "source_reference": "session.js line 58 (console.log with unsanitized userName), A1-3 tutorial"
+          }
+        ],
+        "other_findings_needing_review": [],
+        "downgraded_or_excluded_findings": [
+          {
+            "title": "Hardcoded Password Assignment",
+            "file": "app/views/tutorial/a1.html",
+            "line": 220,
+            "cwe": "CWE-798"
+          },
+          {
+            "title": "[Test/Build Fixture] Use of eval() or exec() on Dynamic Input",
+            "file": "Gruntfile.js",
+            "line": 165,
+            "cwe": "CWE-95"
+          },
+          {
+            "title": "[Test/Build Fixture] Use of eval() or exec() on Dynamic Input",
+            "file": "test/e2e/support/commands.js",
+            "line": 30,
+            "cwe": "CWE-95"
+          }
+        ],
+        "unconfirmed_items": [
+          {
+            "id": "NG-VULN-017",
+            "name": "Weak Account Password Policy",
+            "file": "app/routes/session.js",
+            "line_start": 135,
+            "line_end": 145,
+            "category": "AUTHENTICATION",
+            "cwe_id": "CWE-521",
+            "status": "unconfirmed",
+            "source_reference": "session.js line 140 PASS_RE = /^.{1,20}$/ allows short passwords, but length requirement is borderline"
+          }
+        ]
       },
       "blockers": [
         {

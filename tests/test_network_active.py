@@ -340,3 +340,70 @@ def test_dual_stack_localhost_ipv6_fallback() -> None:
         assert p5173 is not None
         assert p5173.status == "OPEN"
         assert len(report.security_headers) > 0
+
+
+def test_audit_log_write_failure_prints_warning(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """If writing the audit log fails, a visible warning is printed and error is not swallowed."""
+    from unittest.mock import mock_open
+
+    from cry.network_auth import log_network_scan_audit
+
+    m_open = mock_open()
+    m_open.side_effect = PermissionError("Access denied to audit file")
+
+    with patch("builtins.open", m_open):
+        log_network_scan_audit(
+            target="test-target.com",
+            resolved_ip="1.2.3.4",
+            checks_run=["ports"],
+            is_deep=False,
+            auth_status="AUTHORIZED_PUBLIC",
+        )
+
+    captured = capsys.readouterr()
+    assert "Warning" in captured.out
+    assert "Failed to write scan audit log entry" in captured.out
+
+
+def test_query_dns_txt_configurable_resolver(monkeypatch: pytest.MonkeyPatch) -> None:
+    """DNS TXT query respects CRY_DOH_RESOLVER environment variable for custom DoH and system resolver."""
+    from cry.network_auth import query_dns_txt
+
+    # 1. Custom DoH resolver
+    monkeypatch.setenv("CRY_DOH_RESOLVER", "https://dns.custom.org/query")
+
+    mock_resp = type(
+        "MockResp",
+        (),
+        {
+            "status_code": 200,
+            "json": lambda self: {"Answer": [{"type": 16, "data": '"cry-verify-custom-token"'}]},
+        },
+    )()
+
+    with patch("httpx.Client.get", return_value=mock_resp) as mock_get:
+        records = query_dns_txt("example.com")
+        assert records == ["cry-verify-custom-token"]
+        assert mock_get.called
+        call_url = mock_get.call_args[0][0]
+        assert call_url.startswith("https://dns.custom.org/query?name=example.com&type=TXT")
+
+    # 2. System resolver via CRY_DOH_RESOLVER=system
+    monkeypatch.setenv("CRY_DOH_RESOLVER", "system")
+    mock_proc = type(
+        "MockProc",
+        (),
+        {
+            "returncode": 0,
+            "stdout": 'example.com text = "cry-verify-system-token"\n',
+        },
+    )()
+    with (
+        patch("shutil.which", return_value="/usr/bin/nslookup"),
+        patch("subprocess.run", return_value=mock_proc) as mock_run,
+    ):
+        sys_records = query_dns_txt("example.com")
+        assert sys_records == ["cry-verify-system-token"]
+        assert mock_run.called

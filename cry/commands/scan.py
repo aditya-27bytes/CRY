@@ -13,9 +13,11 @@ from rich.console import Console
 from rich.panel import Panel
 
 from cry import __version__
+from cry.baseline import filter_baseline_findings
 from cry.config import settings
 from cry.exclusions import ExclusionStats
-from cry.models import Finding
+from cry.fingerprints import assign_fingerprints
+from cry.models import Finding, TriagedFinding, TriageStatus, Verdict, VerdictReport
 from cry.reporters.json_reporter import export_json_report
 from cry.reporters.markdown import export_markdown_report
 from cry.reporters.terminal import print_verdict_report
@@ -26,6 +28,7 @@ from cry.scanners.sast import SASTScanner
 from cry.scanners.sast import scan_directory as scan_sast
 from cry.scanners.secrets import SecretsScanner
 from cry.scanners.secrets import scan_directory as scan_secrets
+from cry.suppressions import apply_inline_suppressions
 from cry.triage.engine import TriageEngine
 
 
@@ -47,8 +50,70 @@ def is_http_url(url: str) -> bool:
     return url.strip().lower().startswith(("http://", "https://"))
 
 
+class ExitCode:
+    """Standardized process exit codes for CRY CLI execution."""
+
+    SHIP = 0  # Clean scan or findings within threshold
+    FIX_FIRST = 1  # Warnings present (when fail_on='warning')
+    DONT_SHIP = 2  # Blockers present (when fail_on in ('blocker', 'warning'))
+    ERROR = 3  # Configuration, target path, or tool error
+
+
+def compute_exit_code(verdict: Verdict, fail_on: str = "blocker") -> int:
+    """Compute process exit code based on report verdict and fail-on policy.
+
+    Exit codes:
+      0 = SHIP (or non-blocking result under active --fail-on threshold)
+      1 = FIX_FIRST (warnings present when --fail-on warning)
+      2 = DONT_SHIP (blockers present when --fail-on blocker or warning)
+      3 = Tool or configuration error
+    """
+    mode = (fail_on or "blocker").strip().lower()
+    if mode == "never":
+        return ExitCode.SHIP
+    if verdict == Verdict.DONT_SHIP:
+        return ExitCode.DONT_SHIP
+    if verdict == Verdict.FIX_FIRST:
+        if mode == "warning":
+            return ExitCode.FIX_FIRST
+        return ExitCode.SHIP
+    return ExitCode.SHIP
+
+
+_fallback_warned_models: set[str] = set()
+
+
+def validate_configured_fallbacks(
+    base_url: str,
+    api_key: str | None,
+    fallback_models: list[str],
+    console: Console | None = None,
+) -> list[str]:
+    """Validate configured fallback models against provider's /models endpoint and warn once visibly."""
+    global _fallback_warned_models
+    if not fallback_models:
+        return []
+
+    from cry.commands.check import _probe_provider_models
+
+    c = console or Console()
+    ok, available_models, _ = _probe_provider_models(base_url, api_key)
+    missing: list[str] = []
+    if ok and available_models:
+        for model in fallback_models:
+            if model not in available_models:
+                missing.append(model)
+                if model not in _fallback_warned_models:
+                    _fallback_warned_models.add(model)
+                    c.print(
+                        f"[bold yellow]Warning:[/bold yellow] Configured fallback model '{model}' "
+                        f"is not offered by the provider at {base_url}. Run 'cry check' to view available models."
+                    )
+    return missing
+
+
 def run_scan(
-    target: str,
+    target: str | list[str],
     full: bool,
     no_ai: bool,
     json_output: Path | None,
@@ -60,13 +125,91 @@ def run_scan(
     include_tests_and_docs: bool,
     console: Console,
     show_all_in_terminal: bool = False,
-) -> None:
-    """Scan a codebase, single file, or public Git repo for secrets & vulnerabilities."""
+    fail_on: str = "blocker",
+    baseline: str | None = None,
+    show_suppressed: bool = False,
+    sarif_output: Path | None = None,
+    ci: bool = False,
+    changed_only: str | None = None,
+) -> int:
+    """Scan a codebase, single file, multiple files, or public Git repo for secrets & vulnerabilities."""
+    fail_on_clean = (fail_on or "blocker").strip().lower()
+    if fail_on_clean not in ("blocker", "warning", "never"):
+        console.print(
+            f"[bold red]Error: Invalid --fail-on option '{fail_on}'. Expected 'blocker', 'warning', or 'never'.[/bold red]"
+        )
+        return ExitCode.ERROR
+
+    if ci:
+        # CI mode: plain console output with no animations or color escapes
+        console = Console(no_color=True, highlight=False, force_terminal=False)
+
     if model or base_url or (api_key is not None):
         settings.override(model=model, base_url=base_url, api_key=api_key)
 
     start_time = time.time()
     provider_type = "Local (Private)" if settings.is_local_llm() else "Cloud API"
+
+    # Handle multiple file targets (e.g. from pre-commit hooks or multi-file arguments)
+    if isinstance(target, list) and len(target) > 1:
+        resolved_files = [Path(f).resolve() for f in target if Path(f).resolve().is_file()]
+        if not resolved_files:
+            console.print("[dim]No valid files found to scan in target list.[/dim]")
+            return ExitCode.SHIP
+
+        import os
+
+        try:
+            common_root = Path(os.path.commonpath([str(f.parent) for f in resolved_files]))
+        except Exception:
+            common_root = resolved_files[0].parent
+
+        multi_secrets: list[Finding] = []
+        multi_sast: list[Finding] = []
+        multi_sca: list[Finding] = []
+        multi_net: list[Finding] = []
+
+        for f_path in resolved_files:
+            multi_secrets.extend(
+                SecretsScanner().scan_file(
+                    f_path, common_root, include_tests_and_docs=include_tests_and_docs
+                )
+            )
+            multi_sast.extend(
+                SASTScanner().scan_file(
+                    f_path, common_root, include_tests_and_docs=include_tests_and_docs
+                )
+            )
+            if f_path.name in ("package.json", "requirements.txt", "Pipfile"):
+                multi_sca.extend(DependencyScanner().scan_file(f_path, common_root))
+            multi_net.extend(
+                scan_network_code_patterns(f_path, include_tests_and_docs=include_tests_and_docs)
+            )
+
+        multi_all = multi_secrets + multi_sast + multi_sca + multi_net
+        console.print(f"  [dim]• Files scanned:[/dim]          {len(resolved_files)}")
+        console.print(f"  [dim]• Findings detected:[/dim]      {len(multi_all)}")
+
+        return _run_triage_and_report(
+            all_findings=multi_all,
+            target_path=common_root,
+            display_target=f"{len(resolved_files)} staged/specified files",
+            no_ai=no_ai,
+            json_output=json_output,
+            markdown_output=markdown_output,
+            start_time=start_time,
+            include_tests_and_docs=include_tests_and_docs,
+            console=console,
+            show_all_findings=show_all_in_terminal,
+            fail_on=fail_on_clean,
+            baseline=baseline,
+            show_suppressed=show_suppressed,
+            sarif_output=sarif_output,
+            ci=ci,
+        )
+
+    if isinstance(target, list):
+        target = target[0] if len(target) == 1 else "."
 
     is_full_scan = full or target.strip().lower() == "full"
     if target.strip().lower() == "full":
@@ -77,7 +220,7 @@ def run_scan(
         if not shutil.which("git"):
             console.print("[bold red]Error: Git CLI is not installed or not in PATH.[/bold red]")
             console.print("[dim]Install Git or clone the repository locally to scan it.[/dim]")
-            return
+            return ExitCode.ERROR
 
         with tempfile.TemporaryDirectory() as temp_dir:
             temp_path = Path(temp_dir)
@@ -100,9 +243,9 @@ def run_scan(
                     console.print(
                         f"[bold red]Failed to clone Git repository:[/bold red]\n{res.stderr.strip()}"
                     )
-                    return
+                    return ExitCode.ERROR
 
-            _execute_scan(
+            return _execute_scan(
                 scan_dir=temp_path,
                 display_target=target,
                 no_ai=no_ai,
@@ -114,8 +257,12 @@ def run_scan(
                 include_tests_and_docs=include_tests_and_docs,
                 console=console,
                 show_all_in_terminal=show_all_in_terminal,
+                fail_on=fail_on_clean,
+                baseline=baseline,
+                show_suppressed=show_suppressed,
+                sarif_output=sarif_output,
+                ci=ci,
             )
-        return
 
     # 2. Handle Non-Git Website URL
     if is_http_url(target):
@@ -130,14 +277,14 @@ def run_scan(
                 border_style="yellow",
             )
         )
-        return
+        return ExitCode.ERROR
 
     # 3. Handle Local File or Directory
     target_path = Path(target).resolve()
     if not target_path.exists():
         console.print(f"[bold red]Target path does not exist: {target}[/bold red]")
         console.print("[dim]Please pass a valid local folder, file path, or public Git URL.[/dim]")
-        return
+        return ExitCode.ERROR
 
     banner_content = (
         f"[bold cyan]CRY Security Scanner v{__version__} — FULL PROJECT AUDIT[/bold cyan]\n"
@@ -151,7 +298,83 @@ def run_scan(
             f"AI Triage: [green]{'Disabled (--no-ai)' if no_ai else f'{settings.LLM_MODEL} ({provider_type})'}[/green]"
         )
     )
-    console.print(Panel.fit(banner_content, border_style="cyan"))
+    if not ci:
+        console.print(Panel.fit(banner_content, border_style="cyan"))
+
+    # 4. Handle --changed-only [ref] filter
+    if changed_only is not None and target_path.is_dir():
+        from cry.git_diff import get_changed_files_relative_to_ref
+
+        changed_files = get_changed_files_relative_to_ref(
+            target_path, git_ref=changed_only, console=console
+        )
+        if changed_files is not None:
+            if len(changed_files) == 0:
+                console.print(
+                    "  [bold green]✔ No changed files detected relative to Git ref. Nothing to scan.[/bold green]"
+                )
+                report = VerdictReport(
+                    verdict=Verdict.SHIP,
+                    summary=f"No changed files detected relative to {changed_only}. Application safe to ship.",
+                    target=str(target_path),
+                )
+                print_verdict_report(report)
+                if json_output:
+                    from cry.reporters.json_reporter import export_json_report
+
+                    export_json_report(report, json_output)
+                if markdown_output:
+                    from cry.reporters.markdown import export_markdown_report
+
+                    export_markdown_report(report, markdown_output)
+                if sarif_output:
+                    from cry.reporters.sarif import export_sarif_report
+
+                    export_sarif_report(report, sarif_output)
+                return ExitCode.SHIP
+
+            # Scan only changed files
+            secret_findings: list[Finding] = []
+            sast_findings: list[Finding] = []
+            sca_findings: list[Finding] = []
+            net_findings: list[Finding] = []
+
+            for cf in changed_files:
+                secret_findings.extend(
+                    SecretsScanner().scan_file(
+                        cf, target_path, include_tests_and_docs=include_tests_and_docs
+                    )
+                )
+                sast_findings.extend(
+                    SASTScanner().scan_file(
+                        cf, target_path, include_tests_and_docs=include_tests_and_docs
+                    )
+                )
+                if cf.name in ("package.json", "requirements.txt", "Pipfile"):
+                    sca_findings.extend(DependencyScanner().scan_file(cf, target_path))
+                net_findings.extend(
+                    scan_network_code_patterns(cf, include_tests_and_docs=include_tests_and_docs)
+                )
+
+            all_findings = secret_findings + sast_findings + sca_findings + net_findings
+            console.print(f"  [dim]• Findings detected in changed files:[/dim] {len(all_findings)}")
+            return _run_triage_and_report(
+                all_findings=all_findings,
+                target_path=target_path,
+                display_target=str(target_path),
+                no_ai=no_ai,
+                json_output=json_output,
+                markdown_output=markdown_output,
+                start_time=start_time,
+                include_tests_and_docs=include_tests_and_docs,
+                console=console,
+                show_all_findings=show_all_in_terminal,
+                fail_on=fail_on_clean,
+                baseline=baseline,
+                show_suppressed=show_suppressed,
+                sarif_output=sarif_output,
+                ci=ci,
+            )
 
     if target_path.is_file():
         # Single file scan
@@ -169,7 +392,7 @@ def run_scan(
         all_findings = secret_findings + sast_findings + sca_findings + net_findings
         console.print(f"  [dim]• Findings detected:[/dim] {len(all_findings)}")
 
-        _run_triage_and_report(
+        return _run_triage_and_report(
             all_findings=all_findings,
             target_path=target_path.parent,
             display_target=str(target_path),
@@ -180,10 +403,15 @@ def run_scan(
             include_tests_and_docs=include_tests_and_docs,
             console=console,
             show_all_findings=show_all_in_terminal,
+            fail_on=fail_on_clean,
+            baseline=baseline,
+            show_suppressed=show_suppressed,
+            sarif_output=sarif_output,
+            ci=ci,
         )
     else:
         # Directory scan
-        _execute_scan(
+        return _execute_scan(
             scan_dir=target_path,
             display_target=str(target_path),
             no_ai=no_ai,
@@ -195,6 +423,11 @@ def run_scan(
             include_tests_and_docs=include_tests_and_docs,
             console=console,
             show_all_in_terminal=show_all_in_terminal,
+            fail_on=fail_on_clean,
+            baseline=baseline,
+            show_suppressed=show_suppressed,
+            sarif_output=sarif_output,
+            ci=ci,
         )
 
 
@@ -210,7 +443,12 @@ def _execute_scan(
     include_tests_and_docs: bool = False,
     console: Console | None = None,
     show_all_in_terminal: bool = False,
-) -> None:
+    fail_on: str = "blocker",
+    baseline: str | None = None,
+    show_suppressed: bool = False,
+    sarif_output: Path | None = None,
+    ci: bool = False,
+) -> int:
     """Internal helper to scan directory and run triage."""
     c = console or Console()
     exclusion_stats = ExclusionStats()
@@ -263,7 +501,7 @@ def _execute_scan(
             f"  [dim]• Excluded files:[/dim]         {exclusion_stats.format_summary()} [dim](use --include-vendor to scan)[/dim]"
         )
 
-    _run_triage_and_report(
+    return _run_triage_and_report(
         all_findings=all_findings,
         target_path=scan_dir,
         display_target=display_target,
@@ -275,6 +513,11 @@ def _execute_scan(
         include_tests_and_docs=include_tests_and_docs,
         console=c,
         show_all_findings=show_all_in_terminal,
+        fail_on=fail_on,
+        baseline=baseline,
+        show_suppressed=show_suppressed,
+        sarif_output=sarif_output,
+        ci=ci,
     )
 
 
@@ -290,19 +533,70 @@ def _run_triage_and_report(
     include_tests_and_docs: bool = False,
     console: Console | None = None,
     show_all_findings: bool = False,
-) -> None:
+    fail_on: str = "blocker",
+    baseline: str | None = None,
+    show_suppressed: bool = False,
+    sarif_output: Path | None = None,
+    ci: bool = False,
+) -> int:
     """Run AI or heuristic triage, print verdict, and export reports."""
     c = console or Console()
+
+    # 1. Assign deterministic fingerprints
+    assign_fingerprints(all_findings, base_dir=target_path)
+
+    # 2. Check and apply inline cry-ignore directives
+    apply_inline_suppressions(all_findings, base_dir=target_path, console=c)
+
+    # 3. Check and apply baseline snapshot
+    if baseline:
+        b_path = Path(baseline)
+        resolved_b = b_path if b_path.is_absolute() else (target_path / b_path)
+        if not resolved_b.is_file() and b_path.name in (".cry-baseline.json", ""):
+            if (target_path / ".cry-baseline.json").is_file():
+                resolved_b = target_path / ".cry-baseline.json"
+            elif Path(".cry-baseline.json").is_file():
+                resolved_b = Path(".cry-baseline.json")
+
+        if resolved_b.is_file():
+            _, _, baselined_count, _ = filter_baseline_findings(all_findings, resolved_b, console=c)
+            c.print(
+                f"  [dim]• Baselined findings:[/dim]    {baselined_count} (ignored from active gating)"
+            )
+        else:
+            c.print(f"[bold yellow]Warning: Baseline file '{baseline}' not found.[/bold yellow]")
+
+    # 4. Separate active findings from suppressed and baselined findings
+    active_findings: list[Finding] = []
+    suppressed_findings: list[Finding] = []
+    baselined_items: list[Finding] = []
+
+    for f in all_findings:
+        if f.is_baselined:
+            baselined_items.append(f)
+        elif f.is_suppressed:
+            suppressed_findings.append(f)
+        else:
+            active_findings.append(f)
+
+    # 5. Triage active findings only
     triage_engine = TriageEngine()
     if no_ai:
         report = triage_engine._heuristic_fallback(
-            all_findings, target_path, include_tests_and_docs=include_tests_and_docs
+            active_findings, target_path, include_tests_and_docs=include_tests_and_docs
         )
     else:
+        if triage_engine.client.is_configured and triage_engine.client.fallback_models:
+            validate_configured_fallbacks(
+                triage_engine.client.base_url,
+                triage_engine.client.api_key,
+                triage_engine.client.fallback_models,
+                console=c,
+            )
         with c.status("[bold cyan]Performing AI context triage & risk analysis...[/bold cyan]"):
             report = asyncio.run(
                 triage_engine.triage_findings(
-                    all_findings, target_path, include_tests_and_docs=include_tests_and_docs
+                    active_findings, target_path, include_tests_and_docs=include_tests_and_docs
                 )
             )
 
@@ -314,8 +608,49 @@ def _run_triage_and_report(
         if report.skipped_files_summary not in report.summary:
             report.summary += f" [Excluded: {report.skipped_files_summary}.]"
 
+    # 6. Populate suppressed and baselined findings in report for transparency
+    report.suppressed = [
+        TriagedFinding(
+            finding=f,
+            status=TriageStatus.LIKELY_FALSE_POSITIVE,
+            exploitability_reasoning=f"Inline suppression: {f.suppression_reason or 'cry-ignore'}",
+            plain_english_explanation="Suppressed via inline cry-ignore directive.",
+            fix_recommendation="",
+        )
+        for f in suppressed_findings
+    ]
+    report.baselined = [
+        TriagedFinding(
+            finding=f,
+            status=TriageStatus.LIKELY_FALSE_POSITIVE,
+            exploitability_reasoning=f"Tracked in baseline snapshot: {f.suppression_reason or '.cry-baseline.json'}",
+            plain_english_explanation="Recorded in .cry-baseline.json.",
+            fix_recommendation="",
+        )
+        for f in baselined_items
+    ]
+    report.suppressed_count = len(suppressed_findings)
+    report.baselined_count = len(baselined_items)
+    report.total_raw_findings = len(all_findings)
+
+    if ci:
+        # Deterministic sorting for CI runs
+        def _sort_key(tf: TriagedFinding) -> tuple[str, int, str, str]:
+            return (
+                tf.finding.file_path or "",
+                tf.finding.line_start or 0,
+                tf.finding.rule_id,
+                tf.finding.fingerprint,
+            )
+
+        report.blockers.sort(key=_sort_key)
+        report.warnings.sort(key=_sort_key)
+        report.likely_false_positives.sort(key=_sort_key)
+        report.suppressed.sort(key=_sort_key)
+        report.baselined.sort(key=_sort_key)
+
     # Print Report
-    print_verdict_report(report, all_findings=show_all_findings)
+    print_verdict_report(report, all_findings=show_all_findings, show_suppressed=show_suppressed)
 
     # Optional Exports
     if json_output:
@@ -325,3 +660,11 @@ def _run_triage_and_report(
     if markdown_output:
         saved_md = export_markdown_report(report, markdown_output)
         c.print(f"[dim]Markdown report saved to: [cyan]{saved_md}[/cyan][/dim]")
+
+    if sarif_output:
+        from cry.reporters.sarif import export_sarif_report
+
+        saved_sarif = export_sarif_report(report, sarif_output)
+        c.print(f"[dim]SARIF 2.1.0 report saved to: [cyan]{saved_sarif}[/cyan][/dim]")
+
+    return compute_exit_code(report.verdict, fail_on=fail_on)

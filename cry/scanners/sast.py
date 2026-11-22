@@ -175,7 +175,7 @@ SAST_RULES: list[SASTRule] = [
         title="SQL Injection via f-string / Template Literal",
         description="An f-string or template literal constructs an SQL query with embedded variables.",
         pattern=re.compile(
-            r"""(?:SELECT|INSERT|UPDATE|DELETE|DROP)\s+.+(?:\{[a-zA-Z_]|` ?\$\{|\+\s*\w+\s*\+)""",
+            r"""\b(?:SELECT\s+.+?\s+FROM|INSERT\s+INTO\s+\w+|UPDATE\s+\w+\s+SET|DELETE\s+FROM\s+\w+|DROP\s+TABLE\s+\w+)\s+.+(?:\{[a-zA-Z_]|` ?\$\{|\+\s*\w+\s*\+)""",
             re.IGNORECASE,
         ),
         category=Category.INJECTION,
@@ -513,28 +513,28 @@ SAST_RULES: list[SASTRule] = [
         rule_id="CRY-NOSQL-002",
         title="NoSQL Operator Injection via Unsanitized Query",
         description="Untrusted user input flows directly into a MongoDB/Mongoose query selector without type validation or sanitization. "
-        "Attackers can inject query operators (such as {'$gt': ''}) to bypass authentication or access restricted documents.",
+        "Attackers can inject query operators (such as {'$gt': ''} or {'$ne': null}) to bypass authentication or access restricted documents.",
         pattern=re.compile(
-            r"""\.(?:find|findOne|update|updateOne|updateMany|delete|deleteOne|deleteMany|countDocuments)\s*\(\s*(?:req\.(?:body|query|params)|(?:params|query|filter|userInput))\b"""
+            r"""\.(?:find|findOne|update|updateOne|updateMany|delete|deleteOne|deleteMany|countDocuments)\s*\(\s*(?:\{[^}]*\breq\.(?:body|query|params)|req\.(?:body|query|params)|(?:params|query|filter|userInput)\b)"""
         ),
         category=Category.INJECTION,
-        severity=Severity.HIGH,
+        severity=Severity.MEDIUM,
         cwe_id="CWE-943",
         languages={".py", ".js", ".ts", ".jsx", ".tsx"},
-        fix_hint="Enforce strict types (e.g. parseInt(), String()) or validate query objects with a schema before passing to MongoDB.",
-        suggested_fix="allocations.find({ userId: parseInt(req.query.userId, 10) })",
+        fix_hint="Enforce strict types (e.g. String(), parseInt()) or validate query objects with a schema before querying MongoDB.",
+        suggested_fix="db.users.find({ name: String(req.body.name), pass: String(req.body.pass) })",
         language_fixes={
             ".py": (
                 "Enforce strict types or validate query dict with a schema before querying MongoDB.",
                 'collection.find({"userId": int(request.args.get("userId"))})',
             ),
             ".js": (
-                "Enforce strict types (e.g. parseInt(), String()) or validate query objects with a schema.",
-                "allocations.find({ userId: parseInt(req.query.userId, 10) });",
+                "Enforce strict types (e.g. String(), parseInt()) or validate query objects with a schema.",
+                "db.users.find({ name: String(req.body.name), pass: String(req.body.pass) });",
             ),
             ".ts": (
-                "Enforce strict types (e.g. parseInt(), String()) or validate query objects with a schema.",
-                "allocations.find({ userId: parseInt(req.query.userId, 10) });",
+                "Enforce strict types (e.g. String(), parseInt()) or validate query objects with a schema.",
+                "db.users.find({ name: String(req.body.name), pass: String(req.body.pass) });",
             ),
         },
     ),
@@ -657,7 +657,10 @@ def scan_file(
 ) -> list[Finding]:
     """Scan a single source file for dangerous code patterns."""
     findings: list[Finding] = []
-    relative_path = str(file_path.relative_to(base_dir))
+    try:
+        relative_path = str(file_path.relative_to(base_dir))
+    except ValueError:
+        relative_path = file_path.name
     extension = file_path.suffix.lower()
 
     try:
@@ -691,6 +694,7 @@ def scan_file(
                 "description=",
                 "fix_hint=",
                 "suggested_fix=",
+                "code_snippet=",
                 "pattern=",
                 'r"""',
                 "r'''",
@@ -737,8 +741,34 @@ def scan_file(
                     if not is_direct_concat and (taint is not None and not taint.is_tainted):
                         continue
 
-                if rule.rule_id == "CRY-NOSQL-002" and (taint is not None and not taint.is_tainted):
-                    continue
+                if rule.rule_id == "CRY-NOSQL-002":
+                    if taint is not None and not taint.is_tainted:
+                        continue
+                    # Check nearby lines (+/- 15 lines) for string casts or schema validation
+                    nearby_start = max(0, line_num - 15)
+                    nearby_end = min(len(lines), line_num + 15)
+                    nearby_text = "\n".join(lines[nearby_start:nearby_end])
+
+                    has_cast_or_schema = bool(
+                        re.search(
+                            r"""\b(?:String|parseInt|parseFloat|Number)\s*\(\s*req\.(?:body|query|params)"""
+                            r"""|\.toString\s*\(\s*\)"""
+                            r"""|typeof\s+req\.(?:body|query|params)[a-zA-Z0-9_$.]*\s*===?\s*['"]string['"]"""
+                            r"""|typeof\s+[a-zA-Z0-9_$]+\s*===?\s*['"]string['"]"""
+                            r"""|(?:schema|validator|joi|zod|yup)\.(?:validate|parse|safeParse|object)"""
+                            r"""|\b(?:check|body|query)\s*\([^)]*\)\.(?:isString|isLength|isEmail)"""
+                            r"""|mongo-sanitize|sanitize\s*\(""",
+                            nearby_text,
+                            re.IGNORECASE,
+                        )
+                    )
+                    # Also check if on the matching line itself every req.body value is wrapped in String(...) or parseInt(...)
+                    if has_cast_or_schema or (
+                        "String(" in line
+                        and "req.body" in line
+                        and not re.search(r":\s*req\.body\b", line)
+                    ):
+                        continue
 
                 if rule.rule_id == "CRY-SSRF-001":
                     m_call = rule.pattern.search(line)
@@ -781,10 +811,14 @@ def scan_file(
                     if taint.explanation and taint.is_tainted:
                         description += f" [AST Dataflow: {taint.explanation}]"
 
+                if rule.rule_id == "CRY-NOSQL-002":
+                    confidence = 0.40
+
                 rule_fix_hint, rule_suggested_fix = rule.get_fix(extension)
                 finding = Finding(
                     id=f"sast-{uuid.uuid4().hex[:12]}",
                     tool="cry-sast",
+                    rule_id=rule.rule_id,
                     title=rule.title,
                     description=description,
                     category=rule.category,
@@ -820,6 +854,7 @@ def scan_file(
                         Finding(
                             id=f"sast-{uuid.uuid4().hex[:12]}",
                             tool="cry-sast",
+                            rule_id=ext_rule.rule_id,
                             title=ext_rule.name,
                             description=desc,
                             category=ext_rule.category,

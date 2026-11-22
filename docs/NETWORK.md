@@ -38,6 +38,20 @@ Before CRY initiates active probes against any public domain or IP, it verifies 
    ```
 4. Once verified, the authorization record is saved to your local `~/.cry/authorizations.json`. Subsequent scans of `<target>` proceed automatically.
 
+### DNS Resolver Configuration (`CRY_DOH_RESOLVER`)
+
+During target ownership verification, CRY queries DNS TXT records. By default, CRY queries a privacy-preserving DNS-over-HTTPS (DoH) endpoint (`https://cloudflare-dns.com/dns-query`) over HTTPS to avoid local DNS cache poisoning.
+
+You can configure the resolver using the `CRY_DOH_RESOLVER` environment variable:
+* **Custom DoH Provider:** Point to any RFC-8484 compliant JSON DoH endpoint (e.g. Google):
+  ```bash
+  export CRY_DOH_RESOLVER="https://dns.google/resolve"
+  ```
+* **Local System Resolver:** Use your operating system's native DNS resolver instead of DoH:
+  ```bash
+  export CRY_DOH_RESOLVER="system"
+  ```
+
 ---
 
 ## 3. Local Development Scanning (`--allow-local`)

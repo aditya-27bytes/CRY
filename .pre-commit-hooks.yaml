@@ -1,0 +1,7 @@
+- id: cry
+  name: CRY Security Scanner
+  description: Fast, offline security scanner for credentials and code vulnerabilities on staged files
+  entry: cry scan --no-ai --ci --fail-on blocker
+  language: python
+  types: [file]
+  pass_filenames: true

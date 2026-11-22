@@ -224,3 +224,140 @@ def test_javascript_sanitizers_clear_taint() -> None:
     res_dom = analyze_taint_in_javascript(js_code, 8)
     assert res_dom is not None
     assert res_dom.is_tainted is False
+
+
+def test_javascript_same_line_sanitizer_and_sink_not_flagged(tmp_path: Path) -> None:
+    """const id = parseInt(req.query.id); db.query(`SELECT * FROM u WHERE id = ${id}`); must NOT be flagged."""
+    f = tmp_path / "same_line_safe.js"
+    f.write_text(
+        "const id = parseInt(req.query.id); db.query(`SELECT * FROM u WHERE id = ${id}`);\n",
+        encoding="utf-8",
+    )
+    findings = scan_file(f, tmp_path)
+    assert len(findings) == 0
+
+
+def test_javascript_two_line_sanitizer_not_flagged(tmp_path: Path) -> None:
+    """Two-line version with parseInt sanitizer must NOT be flagged."""
+    f = tmp_path / "two_line_safe.js"
+    f.write_text(
+        "const id = parseInt(req.query.id);\ndb.query(`SELECT * FROM u WHERE id = ${id}`);\n",
+        encoding="utf-8",
+    )
+    findings = scan_file(f, tmp_path)
+    assert len(findings) == 0
+
+
+def test_javascript_same_line_separate_statement_not_flagged(tmp_path: Path) -> None:
+    """let id; id = parseInt(req.query.id); db.query(`SELECT * FROM u WHERE id = ${id}`); must NOT be flagged."""
+    f = tmp_path / "separate_stmt_safe.js"
+    f.write_text(
+        "let id; id = parseInt(req.query.id); db.query(`SELECT * FROM u WHERE id = ${id}`);\n",
+        encoding="utf-8",
+    )
+    findings = scan_file(f, tmp_path)
+    assert len(findings) == 0
+
+
+def test_javascript_same_line_ternary_variants(tmp_path: Path) -> None:
+    """Ternary with sanitized branch is safe; ternary returning raw request value is flagged."""
+    # Safe ternary: value branch is sanitized
+    f_safe = tmp_path / "ternary_safe.js"
+    f_safe.write_text(
+        "const id = req.query.id ? parseInt(req.query.id) : 0; db.query(`SELECT * FROM u WHERE id = ${id}`);\n",
+        encoding="utf-8",
+    )
+    assert len(scan_file(f_safe, tmp_path)) == 0
+
+    # Vulnerable ternary: true branch returns raw unsanitized input
+    f_vuln = tmp_path / "ternary_vuln.js"
+    f_vuln.write_text(
+        "const id = req.query.id ? req.query.id : 0; db.query(`SELECT * FROM u WHERE id = ${id}`);\n",
+        encoding="utf-8",
+    )
+    vuln_findings = scan_file(f_vuln, tmp_path)
+    assert len(vuln_findings) >= 1
+    assert any("SQL Injection" in f.title for f in vuln_findings)
+
+
+def test_javascript_chained_calls_sanitizer(tmp_path: Path) -> None:
+    """Chained calls through sanitizer functions must clear taint and NOT be flagged."""
+    f = tmp_path / "chained_safe.js"
+    f.write_text(
+        "const id = validator.escape(req.query.id.toString()); db.query(`SELECT * FROM u WHERE id = '${id}'`);\n",
+        encoding="utf-8",
+    )
+    findings = scan_file(f, tmp_path)
+    assert len(findings) == 0
+
+
+def test_javascript_same_line_unsanitized_flagged(tmp_path: Path) -> None:
+    """Same-line query without sanitizer MUST be flagged as SQL injection."""
+    f = tmp_path / "same_line_vuln.js"
+    f.write_text(
+        "const id = req.query.id; db.query(`SELECT * FROM u WHERE id = ${id}`);\n",
+        encoding="utf-8",
+    )
+    findings = scan_file(f, tmp_path)
+    assert len(findings) >= 1
+    assert any("SQL Injection" in f.title for f in findings)
+
+
+def test_nosql_operator_injection_query_object_flagged_as_warning(tmp_path: Path) -> None:
+    """db.users.find({ name: req.body.name, pass: req.body.pass }) MUST be flagged as WARNING with low confidence."""
+    from cry.models import Severity
+
+    f = tmp_path / "nosql_vuln.js"
+    f.write_text(
+        "function login(req, res, db) {\n"
+        "  db.users.find({ name: req.body.name, pass: req.body.pass }, (err, user) => {\n"
+        "    res.json(user);\n"
+        "  });\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    findings = scan_file(f, tmp_path)
+    nosql_findings = [f for f in findings if f.cwe_id == "CWE-943"]
+    assert len(nosql_findings) == 1
+    finding = nosql_findings[0]
+    assert "NoSQL Operator Injection" in finding.title
+    assert finding.severity == Severity.MEDIUM
+    assert finding.confidence <= 0.40
+
+
+def test_nosql_operator_injection_safe_variants_not_flagged(tmp_path: Path) -> None:
+    """NoSQL queries with string casting, schema validation, or typeof checks must NOT be flagged."""
+    # 1. String casting
+    f_str = tmp_path / "nosql_safe_str.js"
+    f_str.write_text(
+        "function login(req, res, db) {\n"
+        "  const name = String(req.body.name);\n"
+        "  const pass = String(req.body.pass);\n"
+        "  db.users.find({ name: name, pass: pass }, (err, user) => res.json(user));\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    assert len([f for f in scan_file(f_str, tmp_path) if f.cwe_id == "CWE-943"]) == 0
+
+    # 2. Schema validation nearby
+    f_schema = tmp_path / "nosql_safe_schema.js"
+    f_schema.write_text(
+        "function login(req, res, db) {\n"
+        "  schema.validate(req.body);\n"
+        "  db.users.find({ name: req.body.name, pass: req.body.pass }, (err, user) => res.json(user));\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    assert len([f for f in scan_file(f_schema, tmp_path) if f.cwe_id == "CWE-943"]) == 0
+
+    # 3. typeof check nearby
+    f_typeof = tmp_path / "nosql_safe_typeof.js"
+    f_typeof.write_text(
+        "function login(req, res, db) {\n"
+        "  if (typeof req.body.name === 'string' && typeof req.body.pass === 'string') {\n"
+        "    db.users.find({ name: req.body.name, pass: req.body.pass }, (err, user) => res.json(user));\n"
+        "  }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    assert len([f for f in scan_file(f_typeof, tmp_path) if f.cwe_id == "CWE-943"]) == 0

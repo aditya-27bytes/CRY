@@ -462,6 +462,29 @@ class TriageEngine:
                 )
                 continue
 
+            # SMART HYBRID ROUTING RULE 4: NoSQL operator injection queries without type validation (Warning)
+            if (
+                f.cwe_id == "CWE-943"
+                and f.severity == Severity.MEDIUM
+                and "Operator Injection" in f.title
+            ):
+                warnings.append(
+                    TriagedFinding(
+                        finding=f,
+                        status=TriageStatus.WARNING,
+                        exploitability_reasoning=(
+                            f"NoSQL Operator Injection Advisory ({f.title}): Query selector contains request values without explicit type coercion. "
+                            "When body parsers accept nested objects (e.g. extended urlencoded), attackers can submit operator payloads (e.g. {'$ne': null}). "
+                            "Enforce type casting via String() or validate query schemas."
+                        ),
+                        plain_english_explanation=f.description,
+                        fix_recommendation=_generate_actionable_fix(f),
+                        suggested_replacement_code=_generate_fallback_replacement_code(f),
+                        triaged_by_model="CRY Deterministic Security Engine",
+                    )
+                )
+                continue
+
             # All real application vulnerabilities in production code require LLM deep reasoning
             llm_findings_with_context.append((f, ctx))
             llm_context_graphs.append(cg.format_for_llm_prompt())

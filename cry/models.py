@@ -76,6 +76,49 @@ class Finding(BaseModel):
     taint_sink: str | None = Field(
         default=None, description="Identified dangerous execution sink (e.g. cursor.execute, eval)"
     )
+    rule_id: str = Field(
+        default="",
+        description="Deterministic identifier of the rule that triggered this finding (e.g. CRY-SQL-001)",
+    )
+    fingerprint: str = Field(
+        default="",
+        description="Deterministic SHA-256 finding fingerprint based on rule_id, path, and normalized code",
+    )
+    occurrence: int = Field(
+        default=0,
+        description="Occurrence ordinal index to deterministically disambiguate duplicate identical lines",
+    )
+    is_suppressed: bool = Field(
+        default=False,
+        description="Whether finding is suppressed via inline cry-ignore comment",
+    )
+    is_baselined: bool = Field(
+        default=False,
+        description="Whether finding is tracked in a baseline snapshot file",
+    )
+    suppression_reason: str | None = Field(
+        default=None,
+        description="Reason specified for suppression or baselining",
+    )
+    suppression_type: str | None = Field(
+        default=None,
+        description="Type of suppression: 'inline' or 'baseline'",
+    )
+
+    def model_post_init(self, __context: Any) -> None:
+        """Ensure rule_id and deterministic fingerprint are populated upon model instantiation."""
+        super().model_post_init(__context)
+        if not self.rule_id:
+            self.rule_id = self.cwe_id or self.title or self.tool or "UNKNOWN"
+        if not self.fingerprint:
+            from cry.fingerprints import compute_finding_fingerprint
+
+            self.fingerprint = compute_finding_fingerprint(
+                rule_id=self.rule_id,
+                file_path=self.file_path,
+                code_snippet=self.code_snippet,
+                occurrence=self.occurrence,
+            )
 
 
 class TriagedFinding(BaseModel):
@@ -108,6 +151,36 @@ class TriagedFinding(BaseModel):
     triaged_by_model: str | None = Field(
         default=None, description="Model identifier that triaged this finding"
     )
+
+    @property
+    def fingerprint(self) -> str:
+        """Convenience property for finding's deterministic fingerprint."""
+        return self.finding.fingerprint
+
+    @property
+    def rule_id(self) -> str:
+        """Convenience property for finding's rule ID."""
+        return self.finding.rule_id
+
+    @property
+    def is_suppressed(self) -> bool:
+        """Whether this finding is suppressed."""
+        return self.finding.is_suppressed
+
+    @property
+    def is_baselined(self) -> bool:
+        """Whether this finding is baselined."""
+        return self.finding.is_baselined
+
+    @property
+    def suppression_reason(self) -> str | None:
+        """Suppression or baselining explanation."""
+        return self.finding.suppression_reason
+
+    @property
+    def suppression_type(self) -> str | None:
+        """Suppression type ('inline' or 'baseline')."""
+        return self.finding.suppression_type
 
 
 class TokenUsage(BaseModel):
@@ -148,6 +221,16 @@ class VerdictReport(BaseModel):
         default_factory=list,
         description="Items the AI believes are safe/test code, kept visible for transparency",
     )
+    suppressed: list[TriagedFinding] = Field(
+        default_factory=list,
+        description="Findings suppressed via inline cry-ignore directives, kept visible for transparency",
+    )
+    baselined: list[TriagedFinding] = Field(
+        default_factory=list,
+        description="Existing findings tracked in .cry-baseline.json, ignored from deployment gating",
+    )
+    suppressed_count: int = 0
+    baselined_count: int = 0
 
     # Telemetry & Performance
     scan_duration_seconds: float = 0.0

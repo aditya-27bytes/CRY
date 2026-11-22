@@ -8,8 +8,10 @@ from typing import Any
 import typer
 from rich.console import Console
 
+from cry.commands.baseline import baseline_app
 from cry.commands.check import _probe_provider_models, run_check, run_version
 from cry.commands.eval import run_eval
+from cry.commands.fix import run_fix
 from cry.commands.menu import (
     BANNER,
     print_banner,
@@ -18,6 +20,7 @@ from cry.commands.menu import (
     run_interactive_menu,
 )
 from cry.commands.net import run_net
+from cry.commands.pr_comment import run_pr_comment
 from cry.commands.rules import run_list_rules, run_test_rules
 from cry.commands.scan import is_git_repository_url, is_http_url, run_scan
 
@@ -26,6 +29,7 @@ app = typer.Typer(
     help="CRY: Open-source code security and triage platform for indie developers and small teams.",
     no_args_is_help=False,
 )
+app.add_typer(baseline_app, name="baseline")
 console = Console()
 
 
@@ -74,9 +78,9 @@ def check() -> None:
 
 @app.command()
 def scan(
-    target: str = typer.Argument(
-        ".",
-        help="Local file path, directory path, public Git repository URL, or 'full' for complete project scan",
+    target: list[str] = typer.Argument(
+        None,
+        help="Local file path(s), directory path, public Git repository URL, or 'full' for complete project scan",
     ),
     full: bool = typer.Option(
         False,
@@ -133,9 +137,57 @@ def scan(
         "-a",
         help="Display all findings in the terminal without truncation",
     ),
+    fail_on: str = typer.Option(
+        "blocker",
+        "--fail-on",
+        help="Failure gate threshold: 'blocker' (exit 2 only on blockers; default), 'warning' (exit 1 on warnings, 2 on blockers), or 'never' (always exit 0)",
+    ),
+    baseline: str | None = typer.Option(
+        None,
+        "--baseline",
+        "-b",
+        help="Path to .cry-baseline.json snapshot to ignore previously baselined vulnerabilities",
+    ),
+    show_suppressed: bool = typer.Option(
+        False,
+        "--show-suppressed",
+        help="Display suppressed and baselined findings with explanations in terminal",
+    ),
+    report_format: str | None = typer.Option(
+        None,
+        "--format",
+        help="Output report format: 'sarif', 'json', or 'markdown'",
+    ),
+    sarif: Path | None = typer.Option(
+        None,
+        "--sarif",
+        help="Path to export report as SARIF 2.1.0 (e.g. results.sarif)",
+    ),
+    ci: bool = typer.Option(
+        False,
+        "--ci",
+        help="Run in non-interactive CI mode (plain output, deterministic ordering)",
+    ),
+    changed_only: str | None = typer.Option(
+        None,
+        "--changed-only",
+        help="Scan only files changed relative to Git ref (pass 'auto', 'main', 'origin/main', etc.)",
+    ),
 ) -> None:
     """Scan a codebase, single file, or public Git repo for secrets & vulnerabilities."""
-    target_val = str(_unwrap_param(target, "."))
+    raw_target = _unwrap_param(target, None)
+    target_val: str | list[str]
+    if raw_target is None:
+        target_val = "."
+    elif isinstance(raw_target, (list, tuple)):
+        if len(raw_target) == 0:
+            target_val = "."
+        elif len(raw_target) == 1:
+            target_val = str(raw_target[0])
+        else:
+            target_val = [str(x) for x in raw_target]
+    else:
+        target_val = str(raw_target)
     full_val = bool(_unwrap_param(full, False))
     no_ai_val = bool(_unwrap_param(no_ai, False))
     include_vendor_val = bool(_unwrap_param(include_vendor, False))
@@ -146,8 +198,29 @@ def scan(
     model_val = _unwrap_param(model, None)
     base_url_val = _unwrap_param(base_url, None)
     api_key_val = _unwrap_param(api_key, None)
+    fail_on_val = str(_unwrap_param(fail_on, "blocker"))
+    baseline_val = _unwrap_param(baseline, None)
+    show_suppressed_val = bool(_unwrap_param(show_suppressed, False))
+    format_val = _unwrap_param(report_format, None)
+    sarif_val = _unwrap_param(sarif, None)
+    ci_val = bool(_unwrap_param(ci, False))
+    changed_only_val = _unwrap_param(changed_only, None)
 
-    run_scan(
+    # Resolve output formats and paths
+    fmt_lower = (format_val or "").strip().lower()
+    sarif_output_val = sarif_val
+    if json_output_val:
+        if fmt_lower == "sarif" or json_output_val.suffix.lower() == ".sarif":
+            sarif_output_val = json_output_val
+            json_output_val = None
+        elif fmt_lower in ("markdown", "md") or json_output_val.suffix.lower() in (
+            ".md",
+            ".markdown",
+        ):
+            markdown_output_val = json_output_val
+            json_output_val = None
+
+    exit_code = run_scan(
         target=target_val,
         full=full_val,
         no_ai=no_ai_val,
@@ -160,7 +233,14 @@ def scan(
         include_tests_and_docs=include_tests_and_docs_val,
         console=console,
         show_all_in_terminal=all_findings_val,
+        fail_on=fail_on_val,
+        baseline=baseline_val,
+        show_suppressed=show_suppressed_val,
+        sarif_output=sarif_output_val,
+        ci=ci_val,
+        changed_only=changed_only_val,
     )
+    raise typer.Exit(code=exit_code)
 
 
 @app.command()
@@ -214,6 +294,42 @@ def full(
         "-a",
         help="Display all findings in the terminal without truncation",
     ),
+    fail_on: str = typer.Option(
+        "blocker",
+        "--fail-on",
+        help="Failure gate threshold: 'blocker' (exit 2 only on blockers; default), 'warning' (exit 1 on warnings, 2 on blockers), or 'never' (always exit 0)",
+    ),
+    baseline: str | None = typer.Option(
+        None,
+        "--baseline",
+        "-b",
+        help="Path to .cry-baseline.json snapshot to ignore previously baselined vulnerabilities",
+    ),
+    show_suppressed: bool = typer.Option(
+        False,
+        "--show-suppressed",
+        help="Display suppressed and baselined findings with explanations in terminal",
+    ),
+    report_format: str | None = typer.Option(
+        None,
+        "--format",
+        help="Output report format: 'sarif', 'json', or 'markdown'",
+    ),
+    sarif: Path | None = typer.Option(
+        None,
+        "--sarif",
+        help="Path to export report as SARIF 2.1.0 (e.g. results.sarif)",
+    ),
+    ci: bool = typer.Option(
+        False,
+        "--ci",
+        help="Run in non-interactive CI mode (plain output, deterministic ordering)",
+    ),
+    changed_only: str | None = typer.Option(
+        None,
+        "--changed-only",
+        help="Scan only files changed relative to Git ref (pass 'auto', 'main', 'origin/main', etc.)",
+    ),
 ) -> None:
     """Scan the entire project for all vulnerabilities, secrets, dependencies, and configuration flaws."""
     no_ai_val = bool(_unwrap_param(no_ai, False))
@@ -225,9 +341,16 @@ def full(
     model_val = _unwrap_param(model, None)
     base_url_val = _unwrap_param(base_url, None)
     api_key_val = _unwrap_param(api_key, None)
+    fail_on_val = str(_unwrap_param(fail_on, "blocker"))
+    baseline_val = _unwrap_param(baseline, None)
+    show_suppressed_val = bool(_unwrap_param(show_suppressed, False))
+    format_val = _unwrap_param(report_format, None)
+    sarif_val = _unwrap_param(sarif, None)
+    ci_val = bool(_unwrap_param(ci, False))
+    changed_only_val = _unwrap_param(changed_only, None)
 
     scan(
-        target=".",
+        target=["."],
         full=True,
         no_ai=no_ai_val,
         include_vendor=include_vendor_val,
@@ -238,6 +361,13 @@ def full(
         model=model_val,
         base_url=base_url_val,
         api_key=api_key_val,
+        fail_on=fail_on_val,
+        baseline=baseline_val,
+        show_suppressed=show_suppressed_val,
+        report_format=format_val,
+        sarif=sarif_val,
+        ci=ci_val,
+        changed_only=changed_only_val,
     )
 
 
@@ -372,6 +502,93 @@ def eval_command(
         raise typer.Exit(code=rc)
 
 
+@app.command(name="fix")
+def fix(
+    target: str = typer.Argument(
+        ".",
+        help="Local file or directory to scan and fix",
+    ),
+    report: Path | None = typer.Option(
+        None,
+        "--report",
+        "-r",
+        help="Path to existing JSON scan report to apply fixes from",
+    ),
+    dry_run: bool = typer.Option(
+        False,
+        "--dry-run",
+        help="Display unified diffs without modifying files on disk",
+    ),
+    yes: bool = typer.Option(
+        False,
+        "--yes",
+        "-y",
+        help="Apply all recommended fixes without interactive confirmation (risky)",
+    ),
+    include_tests: bool = typer.Option(
+        False,
+        "--include-tests",
+        help="Include test and fixture files when applying automated fixes",
+    ),
+) -> None:
+    """Interactively preview unified diffs and remediate security flaws in code."""
+    target_val = str(_unwrap_param(target, "."))
+    report_val = _unwrap_param(report, None)
+    dry_run_val = bool(_unwrap_param(dry_run, False))
+    yes_val = bool(_unwrap_param(yes, False))
+    include_tests_val = bool(_unwrap_param(include_tests, False))
+
+    exit_code = run_fix(
+        target=target_val,
+        report_path=report_val,
+        dry_run=dry_run_val,
+        yes=yes_val,
+        include_tests=include_tests_val,
+        console=console,
+    )
+    raise typer.Exit(code=exit_code)
+
+
+@app.command(name="pr-comment")
+def pr_comment(
+    report: Path | None = typer.Option(
+        None,
+        "--report",
+        "-r",
+        help="Path to scan JSON report (default: report.json, cry_report.json)",
+    ),
+    pr: int | None = typer.Option(
+        None,
+        "--pr",
+        help="Pull request number (defaults to auto-detection from GITHUB_REF or GITHUB_EVENT_PATH)",
+    ),
+    repo: str | None = typer.Option(
+        None,
+        "--repo",
+        help="Target GitHub repository as 'owner/repo' (defaults to GITHUB_REPOSITORY)",
+    ),
+    token: str | None = typer.Option(
+        None,
+        "--token",
+        help="GitHub Personal Access Token or workflow GITHUB_TOKEN (defaults to GITHUB_TOKEN env var)",
+    ),
+) -> None:
+    """Post or update a sticky security audit verdict comment on a GitHub Pull Request."""
+    report_val = _unwrap_param(report, None)
+    pr_val = _unwrap_param(pr, None)
+    repo_val = _unwrap_param(repo, None)
+    token_val = _unwrap_param(token, None)
+
+    exit_code = run_pr_comment(
+        report_path=report_val,
+        pr_number=pr_val,
+        repo=repo_val,
+        token=token_val,
+        console=console,
+    )
+    raise typer.Exit(code=exit_code)
+
+
 rules_app = typer.Typer(
     name="rules",
     help="Inspect and test declarative security rules catalog.",
@@ -389,11 +606,17 @@ def rules_callback(
         "-c",
         help="Filter by category (e.g. SECRET_EXPOSURE, INJECTION)",
     ),
+    count: bool = typer.Option(
+        False,
+        "--count",
+        help="Print the total number of rules in active catalog and exit",
+    ),
 ) -> None:
     """Inspect and test declarative security rules catalog. Defaults to listing active rules."""
     category_val = _unwrap_param(category, None)
+    count_val = _unwrap_param(count, False)
     if ctx.invoked_subcommand is None:
-        list_rules(category=category_val)
+        list_rules(category=category_val, count=count_val)
 
 
 @rules_app.command("list")
@@ -404,10 +627,16 @@ def list_rules(
         "-c",
         help="Filter by category (e.g. SECRET_EXPOSURE, INJECTION)",
     ),
+    count: bool = typer.Option(
+        False,
+        "--count",
+        help="Print the total number of rules in active catalog and exit",
+    ),
 ) -> None:
     """List all loaded security rules from catalog and workspace configuration."""
     category_val = _unwrap_param(category, None)
-    run_list_rules(category=category_val, console=console)
+    count_val = _unwrap_param(count, False)
+    run_list_rules(category=category_val, console=console, count_only=count_val)
 
 
 @rules_app.command("test")
@@ -423,6 +652,7 @@ __all__ = [
     "check",
     "configure_wizard",
     "eval_command",
+    "fix",
     "full",
     "guide",
     "interactive_menu",
@@ -430,6 +660,7 @@ __all__ = [
     "is_http_url",
     "list_rules",
     "net",
+    "pr_comment",
     "print_banner",
     "rules_app",
     "rules_callback",

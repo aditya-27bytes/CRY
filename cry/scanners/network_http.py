@@ -111,6 +111,7 @@ def audit_http_security_headers_and_waf(
     server_headers: httpx.Headers | dict[str, str] | None = None
     for url in urls_to_try:
         try:
+            # cry-ignore: CRY-SSL-001 reason: security scanner probes headers of target hosts with invalid or self-signed certificates
             with httpx.Client(timeout=timeout, verify=False, follow_redirects=True) as client:
                 resp = client.head(url)
                 if resp.status_code == 405:

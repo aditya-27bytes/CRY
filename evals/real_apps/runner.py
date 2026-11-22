@@ -1,10 +1,14 @@
-"""Real-application benchmark runner for CRY.
+"""Real-application benchmark runner and regression snapshot for CRY.
 
 Clones target open-source applications pinned to immutable commit hashes,
-runs CRY's offline scanner suite against them, validates findings against
-ground-truth manifest expectations, and outputs diffs.
+runs CRY's offline scanner suite against them, validates output against
+regression snapshots, evaluates detection recall against independent ground truth,
+and outputs diffs without leaking local absolute paths or usernames.
 """
 
+from __future__ import annotations
+
+import getpass
 import json
 import shutil
 import subprocess
@@ -17,7 +21,12 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
-from cry.exclusions import ExclusionStats
+from cry.exclusions import (
+    ExclusionStats,
+    is_build_or_task_file,
+    is_documentation_file,
+    is_test_or_fixture_file,
+)
 from cry.scanners.network import scan_network_code_patterns
 from cry.scanners.sast import scan_directory as scan_sast
 from cry.scanners.secrets import scan_directory as scan_secrets
@@ -27,8 +36,41 @@ console = Console()
 MANIFEST_PATH = Path(__file__).resolve().parent / "manifest.json"
 
 
+def sanitize_display_path(p: str | Path | None) -> str:
+    """Sanitize paths to eliminate Windows drive letters, user home directories, and usernames."""
+    if not p:
+        return ""
+    s = str(p).replace("\\", "/")
+    # Remove Windows drive letter
+    if len(s) >= 2 and s[1] == ":":
+        s = s[2:]
+    # Redact environment username
+    try:
+        user = getpass.getuser()
+        if user:
+            s = s.replace(user, "user")
+    except Exception:
+        pass
+    # Strip common absolute directory prefixes
+    for prefix in ("/Users/", "/home/", "Users/", "home/"):
+        if prefix in s:
+            idx = s.find(prefix)
+            sub = s[idx + len(prefix) :]
+            parts = sub.split("/", 1)
+            s = s[:idx] + (parts[1] if len(parts) > 1 else "")
+    for temp_prefix in ("/AppData/Local/Temp/", "/tmp/"):
+        if temp_prefix in s:
+            s = s[s.find(temp_prefix) + len(temp_prefix) :]
+    return s.strip("/")
+
+
+def norm_path(p: str | None) -> str:
+    """Normalize file path to forward slashes with leading/trailing whitespace and slashes stripped."""
+    return (p or "").replace("\\", "/").strip("/")
+
+
 def load_real_apps_manifest(path: Path | None = None) -> dict[str, Any]:
-    """Load the ground-truth real-apps manifest."""
+    """Load the real-apps benchmark manifest."""
     m_path = path or MANIFEST_PATH
     if not m_path.is_file():
         raise FileNotFoundError(f"Real-apps benchmark manifest not found at: {m_path}")
@@ -41,17 +83,13 @@ def resolve_target_dir(
     target_config: dict[str, Any],
     cache_dir: Path | None = None,
 ) -> Path:
-    """Locate local cache of the target repository or clone and checkout pinned commit.
-
-    Exits non-zero if git or clone fails.
-    """
+    """Locate local cache of the target repository or clone and checkout pinned commit."""
     repo_name: str = (
         str(target_config.get("name", "app")).lower().replace(" ", "_").replace("owasp_", "")
     )
     pinned_commit: str = str(target_config.get("pinned_commit", ""))
     repo_url: str = str(target_config.get("repo_url", ""))
 
-    # Candidate locations to find existing local clone
     candidates: list[Path] = []
     if cache_dir:
         candidates.append(cache_dir / repo_name)
@@ -62,7 +100,6 @@ def resolve_target_dir(
     for cand in candidates:
         cand_path: Path = Path(cand)
         if cand_path.is_dir() and (cand_path / ".git").is_dir():
-            # Check if this repository is already at the target commit or has the files
             try:
                 res = subprocess.run(
                     ["git", "rev-parse", "HEAD"],
@@ -76,7 +113,6 @@ def resolve_target_dir(
                     head_commit[:7]
                 ):
                     return Path(cand_path)
-                # If valid git repo, try checking out pinned commit
                 co = subprocess.run(
                     ["git", "checkout", pinned_commit],
                     cwd=cand_path,
@@ -89,7 +125,6 @@ def resolve_target_dir(
             except Exception:
                 pass
 
-    # Destination directory to clone into
     dest_dir: Path = (
         (cache_dir / repo_name) if cache_dir else (Path(tempfile.gettempdir()) / repo_name)
     )
@@ -100,10 +135,9 @@ def resolve_target_dir(
     dest_dir.parent.mkdir(parents=True, exist_ok=True)
 
     console.print(
-        f"[bold cyan]Cloning {target_config['name']} from {repo_url} (pinned: {pinned_commit[:8]})...[/bold cyan]"
+        f"[bold cyan]Cloning {target_config['name']} (pinned commit: {pinned_commit[:8]})...[/bold cyan]"
     )
 
-    # 1. Clone repository
     clone_res = subprocess.run(
         ["git", "clone", repo_url, str(dest_dir)],
         capture_output=True,
@@ -114,13 +148,12 @@ def resolve_target_dir(
         err_msg = clone_res.stderr.strip() or clone_res.stdout.strip()
         console.print(
             Panel(
-                f"[bold red]Git clone failed for {repo_url}:[/bold red]\n{err_msg}",
+                f"[bold red]Git clone failed for {target_config['name']}:[/bold red]\n{err_msg}",
                 border_style="red",
             )
         )
         raise RuntimeError(f"Failed to clone {repo_url}: {err_msg}")
 
-    # 2. Checkout pinned commit
     co_res = subprocess.run(
         ["git", "checkout", pinned_commit],
         cwd=dest_dir,
@@ -138,15 +171,108 @@ def resolve_target_dir(
         )
         raise RuntimeError(f"Failed to checkout commit {pinned_commit}: {err_msg}")
 
-    final_dest_dir: Path = Path(dest_dir)
-    return final_dest_dir
+    return Path(dest_dir)
+
+
+def evaluate_ground_truth(
+    ground_truth_list: list[dict[str, Any]],
+    actual_blockers: list[Any],
+    actual_warnings: list[Any],
+    target_dir: Path,
+) -> dict[str, Any]:
+    """Compare detected findings against independent ground-truth vulnerability specifications."""
+    all_findings = [b.finding for b in actual_blockers] + [w.finding for w in actual_warnings]
+
+    known_bugs_found: list[dict[str, Any]] = []
+    known_bugs_missed: list[dict[str, Any]] = []
+    unconfirmed_items: list[dict[str, Any]] = []
+    matched_finding_ids: set[str] = set()
+
+    for item in ground_truth_list:
+        gt_file = norm_path(item.get("file", ""))
+        gt_cwe = item.get("cwe_id", "")
+        gt_lstart = int(item.get("line_start", 1))
+        gt_lend = int(item.get("line_end", 999999))
+        gt_status = item.get("status", "confirmed")
+
+        matched_finding = None
+        for f in all_findings:
+            f_path = norm_path(f.file_path)
+            if gt_file and (gt_file in f_path or f_path in gt_file):
+                # Match on exact CWE or overlapping line ranges
+                f_line = f.line_start or 0
+                if f.cwe_id == gt_cwe or (gt_lstart <= f_line <= gt_lend):
+                    if not matched_finding:
+                        matched_finding = f
+                    matched_finding_ids.add(f.id)
+
+        if matched_finding:
+            found_entry = dict(item)
+            found_entry["detected_as"] = {
+                "title": matched_finding.title,
+                "file": norm_path(matched_finding.file_path),
+                "line": matched_finding.line_start,
+                "cwe": matched_finding.cwe_id,
+            }
+            known_bugs_found.append(found_entry)
+        else:
+            if gt_status == "confirmed":
+                known_bugs_missed.append(dict(item))
+            else:
+                unconfirmed_items.append(dict(item))
+
+    # Identify findings needing review vs downgraded findings in test/build fixtures
+    other_findings_needing_review: list[dict[str, Any]] = []
+    downgraded_or_excluded_findings: list[dict[str, Any]] = []
+
+    for f in all_findings:
+        f_norm = norm_path(f.file_path)
+        is_fixture = (
+            is_test_or_fixture_file(f_norm, target_dir)
+            or is_build_or_task_file(f_norm)
+            or is_documentation_file(f_norm)
+            or "tutorial" in f_norm.lower()
+        )
+        if is_fixture:
+            downgraded_or_excluded_findings.append(
+                {
+                    "title": f.title,
+                    "file": f_norm,
+                    "line": f.line_start,
+                    "cwe": f.cwe_id,
+                }
+            )
+        elif f.id not in matched_finding_ids:
+            other_findings_needing_review.append(
+                {
+                    "title": f.title,
+                    "file": f_norm,
+                    "line": f.line_start,
+                    "cwe": f.cwe_id,
+                }
+            )
+
+    confirmed_count = len(known_bugs_found) + len(known_bugs_missed)
+    recall_rate = (len(known_bugs_found) / confirmed_count) if confirmed_count > 0 else 0.0
+
+    return {
+        "confirmed_count": confirmed_count,
+        "found_count": len(known_bugs_found),
+        "missed_count": len(known_bugs_missed),
+        "recall_percent": round(recall_rate * 100, 2),
+        "known_bugs_found": known_bugs_found,
+        "known_bugs_missed": known_bugs_missed,
+        "other_findings_needing_review": other_findings_needing_review,
+        "downgraded_or_excluded_findings": downgraded_or_excluded_findings,
+        "unconfirmed_items": unconfirmed_items,
+    }
 
 
 def evaluate_real_app(
     target_config: dict[str, Any],
     target_dir: Path,
 ) -> dict[str, Any]:
-    """Execute offline scan on target and compare against manifest expectations."""
+    """Execute offline scan on target, verify regression snapshot, and compute ground-truth recall."""
     exclusion_stats = ExclusionStats()
 
     # 1. Run offline scanners
@@ -164,9 +290,6 @@ def evaluate_real_app(
     actual_blockers = report.blockers
     actual_warnings = report.warnings
 
-    def norm_path(p: str | None) -> str:
-        return (p or "").replace("\\", "/").strip("/")
-
     # Group findings by normalized relative file path
     actual_blocker_map: dict[str, list[Any]] = {}
     for b in actual_blockers:
@@ -178,10 +301,12 @@ def evaluate_real_app(
         np = norm_path(w.finding.file_path)
         actual_warning_map.setdefault(np, []).append(w.finding)
 
+    # 3. Verify regression snapshot (invariance check ensuring current output does not regress)
+    reg_snap = target_config.get("regression_snapshot", target_config)
+    expected_totals = reg_snap.get("expected_totals", target_config.get("expected_totals", {}))
     diffs: list[str] = []
 
-    # A. Check expected blocker files
-    for exp_bf in target_config.get("expected_blocker_files", []):
+    for exp_bf in reg_snap.get("expected_blocker_files", []):
         norm_exp = norm_path(exp_bf)
         matched = any(norm_exp in path for path in actual_blocker_map)
         if not matched:
@@ -189,8 +314,7 @@ def evaluate_real_app(
                 f"MISSING BLOCKER FILE: Expected blocker in '{exp_bf}', but none was found."
             )
 
-    # B. Check expected warning files
-    for exp_wf in target_config.get("expected_warning_files", []):
+    for exp_wf in reg_snap.get("expected_warning_files", []):
         norm_exp = norm_path(exp_wf)
         matched = any(norm_exp in path for path in actual_warning_map)
         if not matched:
@@ -198,8 +322,7 @@ def evaluate_real_app(
                 f"MISSING WARNING FILE: Expected warning in '{exp_wf}', but none was found."
             )
 
-    # C. Check expected clean files
-    for clean_f in target_config.get("expected_clean_files", []):
+    for clean_f in reg_snap.get("expected_clean_files", []):
         norm_clean = norm_path(clean_f)
         b_hits = [p for p in actual_blocker_map if norm_clean in p]
         w_hits = [p for p in actual_warning_map if norm_clean in p]
@@ -212,8 +335,6 @@ def evaluate_real_app(
                 f"UNEXPECTED WARNING IN CLEAN FILE: Clean file '{clean_f}' produced warnings: {w_hits}."
             )
 
-    # D. Check expected totals
-    expected_totals = target_config.get("expected_totals", {})
     if "blockers" in expected_totals and len(actual_blockers) != expected_totals["blockers"]:
         diffs.append(
             f"TOTAL BLOCKERS MISMATCH: Expected {expected_totals['blockers']}, got {len(actual_blockers)}."
@@ -224,8 +345,7 @@ def evaluate_real_app(
             f"TOTAL WARNINGS MISMATCH: Expected {expected_totals['warnings']}, got {len(actual_warnings)}."
         )
 
-    # E. Check detailed finding expectations
-    for check in target_config.get("finding_checks", []):
+    for check in reg_snap.get("finding_checks", []):
         c_path = norm_path(check["file_path"])
         status = check.get("status")
         cwe = check.get("cwe_id")
@@ -267,8 +387,15 @@ def evaluate_real_app(
                     f"CLEAN FILE FAILED: '{check['file_path']}' expected 0 findings, got {len(b_hits)} blockers and {len(w_hits)} warnings."
                 )
 
+    # 4. Compute independent ground-truth evaluation
+    gt_list = target_config.get("ground_truth", [])
+    gt_eval = evaluate_ground_truth(gt_list, actual_blockers, actual_warnings, target_dir)
+
+    target_name = target_config["name"]
+    short_target = sanitize_display_path(target_name)
+
     return {
-        "name": target_config["name"],
+        "name": short_target,
         "pinned_commit": target_config["pinned_commit"],
         "passed": len(diffs) == 0,
         "diffs": diffs,
@@ -277,6 +404,16 @@ def evaluate_real_app(
             "warnings": len(actual_warnings),
         },
         "expected_totals": expected_totals,
+        "regression_snapshot": {
+            "passed": len(diffs) == 0,
+            "diffs": diffs,
+            "actual_totals": {
+                "blockers": len(actual_blockers),
+                "warnings": len(actual_warnings),
+            },
+            "expected_totals": expected_totals,
+        },
+        "ground_truth_evaluation": gt_eval,
         "blockers": [
             {
                 "file": norm_path(b.finding.file_path),
@@ -303,14 +440,14 @@ def run_real_apps_benchmark(
     manifest_path: Path | None = None,
     cache_dir: Path | None = None,
 ) -> int:
-    """Run real-apps benchmark and return non-zero exit code if any expectation fails."""
+    """Run real-apps benchmark and report regression snapshot + independent ground-truth recall."""
     manifest = load_real_apps_manifest(manifest_path)
     targets = manifest.get("targets", [])
 
     console.print(
         Panel.fit(
-            f"[bold cyan]CRY Real-Application Benchmark Harness v{manifest.get('version', '0.4.2')}[/bold cyan]\n"
-            f"[dim]Targets: {len(targets)} real-world open-source application(s)[/dim]",
+            f"[bold cyan]CRY Real-Application Benchmark Harness v{manifest.get('version', '0.5.0')}[/bold cyan]\n"
+            f"[dim]Targets: {len(targets)} pinned open-source application(s)[/dim]",
             border_style="cyan",
         )
     )
@@ -333,33 +470,114 @@ def run_real_apps_benchmark(
         eval_result = evaluate_real_app(target, target_dir)
         results_summary.append(eval_result)
 
-        table = Table(title=f"Benchmark Evaluation: {target_name}", border_style="cyan")
-        table.add_column("Category", style="bold")
-        table.add_column("Actual", style="green")
-        table.add_column("Expected", style="dim")
-        table.add_column("Status", style="bold")
+        # 1. Regression Snapshot Table
+        reg_table = Table(
+            title=f"Regression Snapshot: {target_name} (Output Invariance)",
+            border_style="cyan",
+        )
+        reg_table.add_column("Category", style="bold")
+        reg_table.add_column("Actual", style="green")
+        reg_table.add_column("Expected Snapshot", style="dim")
+        reg_table.add_column("Status", style="bold")
 
         act_b = eval_result["actual_totals"]["blockers"]
         exp_b = eval_result["expected_totals"].get("blockers", "-")
         b_status = "[green]MATCH[/green]" if act_b == exp_b else "[red]DIFF[/red]"
-        table.add_row("Blockers", str(act_b), str(exp_b), b_status)
+        reg_table.add_row("Blockers", str(act_b), str(exp_b), b_status)
 
         act_w = eval_result["actual_totals"]["warnings"]
         exp_w = eval_result["expected_totals"].get("warnings", "-")
         w_status = "[green]MATCH[/green]" if act_w == exp_w else "[red]DIFF[/red]"
-        table.add_row("Warnings", str(act_w), str(exp_w), w_status)
+        reg_table.add_row("Warnings", str(act_w), str(exp_w), w_status)
 
-        console.print(table)
+        console.print(reg_table)
 
         if not eval_result["passed"]:
             all_passed = False
-            console.print("\n[bold red]Diffs Detected against Manifest:[/bold red]")
+            console.print("\n[bold red]Regression Diffs Detected against Manifest:[/bold red]")
             for d in eval_result["diffs"]:
                 console.print(f"  [red]• {d}[/red]")
         else:
             console.print(
-                f"[bold green]✔ All expectations passed for {target_name} ({act_b} blockers, {act_w} warnings)![/bold green]"
+                f"[dim]✔ Regression snapshot intact ({act_b} blockers, {act_w} warnings).[/dim]"
             )
+
+        # 2. Independent Ground Truth Benchmark Table
+        gt = eval_result["ground_truth_evaluation"]
+        gt_table = Table(
+            title=f"Independent Ground Truth Benchmark: {target_name}",
+            border_style="magenta",
+        )
+        gt_table.add_column("Metric", style="bold")
+        gt_table.add_column("Count / Value", style="bold cyan")
+        gt_table.add_column("Details", style="dim")
+
+        gt_table.add_row(
+            "Confirmed Ground Truth",
+            str(gt["confirmed_count"]),
+            "Vulnerabilities confirmed by reading code & tutorials",
+        )
+        gt_table.add_row(
+            "Known Bugs Found",
+            str(gt["found_count"]),
+            f"Successfully detected by CRY (Recall: {gt['recall_percent']}%)",
+        )
+        gt_table.add_row(
+            "Known Bugs Missed",
+            str(gt["missed_count"]),
+            "Gaps in current static rules (listed below)",
+        )
+        gt_table.add_row(
+            "Recall (Confirmed)",
+            f"{gt['recall_percent']}%",
+            "found / (found + missed) over confirmed items",
+        )
+        gt_table.add_row(
+            "Other Findings Needing Review",
+            str(len(gt["other_findings_needing_review"])),
+            "Findings needing review (not counted as false alarms)",
+        )
+        gt_table.add_row(
+            "Downgraded Findings in Fixtures/Docs",
+            str(len(gt["downgraded_or_excluded_findings"])),
+            "Non-blocking findings in test files, fixtures, or docs",
+        )
+        gt_table.add_row(
+            "Files Skipped",
+            eval_result["exclusions"],
+            "Automated vendor, doc, and fixture exclusions",
+        )
+        gt_table.add_row(
+            "Unconfirmed Items",
+            str(len(gt["unconfirmed_items"])),
+            "Borderline items excluded from recall scoring",
+        )
+
+        console.print(gt_table)
+
+        # 3. Print Known Bugs Found
+        if gt["known_bugs_found"]:
+            console.print("\n[bold green]Known Bugs Found:[/bold green]")
+            for b in gt["known_bugs_found"]:
+                console.print(
+                    f"  [green]✔ {b['id']}: {b['name']} ({b['file']}:{b['line_start']}) [{b['cwe_id']}][/green]"
+                )
+
+        # 4. Print Known Bugs Missed
+        if gt["known_bugs_missed"]:
+            console.print("\n[bold yellow]Known Bugs Missed (Rule Gaps):[/bold yellow]")
+            for m in gt["known_bugs_missed"]:
+                console.print(
+                    f"  [yellow]✘ {m['id']}: {m['name']} ({m['file']}:{m['line_start']}) [{m['cwe_id']}][/yellow]"
+                )
+
+        # 5. Print Unconfirmed Items
+        if gt["unconfirmed_items"]:
+            console.print("\n[dim]Unconfirmed Items (Excluded from Scoring):[/dim]")
+            for u in gt["unconfirmed_items"]:
+                console.print(
+                    f"  [dim]• {u['id']}: {u['name']} ({u['file']}:{u['line_start']}) [{u['cwe_id']}][/dim]"
+                )
 
     # Save results to evals/results/real_apps_nodegoat.json
     results_dir = Path(__file__).resolve().parent.parent / "results"
@@ -369,13 +587,15 @@ def run_real_apps_benchmark(
         json.dump(
             {
                 "suite": "real_apps_benchmark",
-                "version": manifest.get("version", "0.4.2"),
+                "version": manifest.get("version", "0.5.0"),
                 "results": results_summary,
             },
             f,
             indent=2,
         )
-    console.print(f"\n[dim]Benchmark results recorded to: [cyan]{out_file}[/cyan][/dim]")
+    console.print(
+        f"\n[dim]Benchmark results recorded to: [cyan]{sanitize_display_path(out_file)}[/cyan][/dim]"
+    )
 
     return 0 if all_passed else 1
 

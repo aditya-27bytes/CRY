@@ -18,6 +18,7 @@ def print_verdict_report(
     max_detailed_blockers: int = 5,
     max_compact_warnings: int = 10,
     max_false_positives: int = 5,
+    show_suppressed: bool = False,
 ) -> None:
     """Render a comprehensive, developer-friendly terminal report.
 
@@ -272,6 +273,42 @@ def print_verdict_report(
                 f"[dim blue]🔍 ... and {omitted_fps_count} more likely false positive{'s' if omitted_fps_count != 1 else ''} suppressed. "
                 "See report export for complete audit log.[/dim blue]"
             )
+
+    # 4b. Suppressed & Baselined Findings Section
+    all_suppressed_items = report.suppressed + report.baselined
+    if show_suppressed and all_suppressed_items:
+        console.print()
+        supp_table = Table(
+            title=f"📋 Suppressed & Baselined Findings ({len(all_suppressed_items)} item{'s' if len(all_suppressed_items) != 1 else ''})",
+            border_style="magenta",
+            show_lines=True,
+            expand=True,
+        )
+        supp_table.add_column("#", width=3, style="dim")
+        supp_table.add_column("Rule & Flaw", style="bold magenta", width=24)
+        supp_table.add_column("Type", style="cyan", width=14)
+        supp_table.add_column("Location", style="cyan", width=22)
+        supp_table.add_column("Reason", ratio=1)
+
+        for idx, item in enumerate(all_suppressed_items, 1):
+            f = item.finding
+            loc = f"{f.file_path}:{f.line_start}" if f.file_path else "—"
+            stype = "Baseline" if f.is_baselined else "Inline"
+            reason = f.suppression_reason or "No reason provided"
+            supp_table.add_row(
+                str(idx),
+                f"{f.title}\n[dim]{f.rule_id}[/dim]",
+                stype,
+                loc,
+                reason,
+            )
+        console.print(supp_table)
+    elif (report.suppressed_count > 0 or report.baselined_count > 0) and not show_suppressed:
+        console.print()
+        console.print(
+            f"[dim]💡 {report.baselined_count} baselined and {report.suppressed_count} inline-suppressed "
+            "finding(s) hidden. Run with [bold]--show-suppressed[/bold] to display them with reasons.[/dim]"
+        )
 
     # 5. Final Sticky Verdict Card (at the bottom, visible above the user prompt)
     console.print()

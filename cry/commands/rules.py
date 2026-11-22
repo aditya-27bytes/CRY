@@ -8,12 +8,16 @@ from rich.table import Table
 from cry.rules.manager import RuleManager
 
 
-def run_list_rules(category: str | None, console: Console) -> None:
+def run_list_rules(category: str | None, console: Console, count_only: bool = False) -> None:
     """List all loaded security rules from catalog and workspace configuration."""
     mgr = RuleManager()
     rules = mgr.all_rules
     if category:
         rules = [r for r in rules if r.category.value.lower() == category.lower()]
+
+    if count_only:
+        console.print(str(len(rules)))
+        return
 
     table = Table(
         title=f"CRY Declarative Security Rules Catalog ({len(rules)} active rules)",

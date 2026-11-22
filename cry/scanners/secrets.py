@@ -19,6 +19,7 @@ from cry.exclusions import (
     is_test_or_fixture_file,
     should_skip_path,
 )
+from cry.fingerprints import assign_fingerprints
 from cry.models import Category, Finding, Severity
 from cry.scanners.base import BaseScanner
 
@@ -217,6 +218,28 @@ SECRET_RULES: list[tuple[str, re.Pattern[str], Severity, str]] = [
 # ---------------------------------------------------------------------------
 # Files that commonly hold example/mock credentials (lower confidence)
 # ---------------------------------------------------------------------------
+SECRET_RULE_IDS: dict[str, str] = {
+    "AWS Access Key ID": "CRY-SEC-AWS-KEY",
+    "AWS Secret Access Key": "CRY-SEC-AWS-SECRET",
+    "Stripe Live Secret Key": "CRY-SEC-STRIPE-LIVE",
+    "Stripe Live Restricted Key": "CRY-SEC-STRIPE-RESTRICTED",
+    "OpenAI API Key": "CRY-SEC-OPENAI",
+    "Google API Key": "CRY-SEC-GOOGLE-KEY",
+    "Google OAuth Client Secret": "CRY-SEC-GOOGLE-OAUTH",
+    "GitHub Personal Access Token": "CRY-SEC-GITHUB-PAT",
+    "GitHub Fine-Grained Token": "CRY-SEC-GITHUB-FINE",
+    "Slack Bot Token": "CRY-SEC-SLACK-BOT",
+    "Slack User Token": "CRY-SEC-SLACK-USER",
+    "Slack Webhook URL": "CRY-SEC-SLACK-WEBHOOK",
+    "Twilio API Key": "CRY-SEC-TWILIO",
+    "SendGrid API Key": "CRY-SEC-SENDGRID",
+    "Private Key (RSA/DSA/EC/OpenSSH)": "CRY-SEC-PRIVATE-KEY",
+    "Database Connection String with Password": "CRY-SEC-DB-CONN",
+    "Generic High-Risk Password Assignment": "CRY-SEC-GENERIC-PASSWORD",
+    "High-Entropy Secret / Token": "CRY-SEC-HIGH-ENTROPY",
+}
+
+
 LIKELY_SAFE_PATHS: set[str] = {
     "test",
     "tests",
@@ -332,7 +355,10 @@ def scan_file(
 ) -> list[Finding]:
     """Scan a single file for leaked secrets."""
     findings: list[Finding] = []
-    relative_path = str(file_path.relative_to(base_dir))
+    try:
+        relative_path = str(file_path.relative_to(base_dir))
+    except ValueError:
+        relative_path = file_path.name
 
     try:
         content = file_path.read_text(encoding="utf-8", errors="ignore")
@@ -398,9 +424,13 @@ def scan_file(
                     suggested_fix = f'API_KEY = os.environ["{env_name}"]'
 
                 # Build the finding
+                rule_id = SECRET_RULE_IDS.get(
+                    rule_name, f"CRY-SEC-{rule_name.upper().replace(' ', '-')}"
+                )
                 finding = Finding(
                     id=f"secret-{uuid.uuid4().hex[:12]}",
                     tool="cry-secrets",
+                    rule_id=rule_id,
                     title=rule_name,
                     description=f"Detected {rule_name} in source code. "
                     f"{'This file is in a test/mock directory — verify if this is a real credential.' if _is_in_safe_path(file_path) else 'This appears to be a live credential that should be removed immediately.'}",
@@ -442,6 +472,7 @@ def scan_file(
                         Finding(
                             id=f"secret-{uuid.uuid4().hex[:12]}",
                             tool="cry-secrets",
+                            rule_id=ext_rule.rule_id,
                             title=ext_rule.name,
                             description=f"{ext_rule.description} {'(In test/mock directory).' if _is_in_safe_path(file_path) else ''}",
                             category=Category.SECRET_EXPOSURE,
@@ -484,6 +515,7 @@ def scan_file(
                     Finding(
                         id=f"secret-{uuid.uuid4().hex[:12]}",
                         tool="cry-secrets",
+                        rule_id="CRY-SEC-HIGH-ENTROPY",
                         title="High-Entropy Secret / Token",
                         description=f"Detected high-entropy token (entropy: {entropy:.2f}) assigned to sensitive variable.",
                         category=Category.SECRET_EXPOSURE,
@@ -516,7 +548,7 @@ def scan_file(
                 if not f.title.startswith("[Test/Build Fixture]"):
                     f.title = f"[Test/Build Fixture] {f.title}"
 
-    return findings
+    return assign_fingerprints(findings, base_dir=base_dir)
 
 
 def _redact_line(line: str, secret: str) -> str:

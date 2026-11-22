@@ -6,9 +6,87 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [0.4.2] - 2026-11-21
+## [0.5.0] - 2026-11-22
 
 ### Added
+- **Deterministic Finding Fingerprints**:
+  - Deterministic SHA-256 fingerprint on every `Finding` computed over normalized rule ID, relative file path with standard `/` separators, whitespace-normalized code snippet, and occurrence ordinal.
+  - Line-shift resilient: findings retain identical fingerprints when code shifts lines due to unrelated changes.
+  - Platform-independent: identical hash across Windows `\` and POSIX `/` file paths.
+  - Disambiguated duplicate lines: multiple occurrences of identical lines in a single file receive deterministic ordinal indexes.
+  - Exposed across data models (`Finding.fingerprint`, `TriagedFinding.fingerprint`) and JSON/SARIF export schemas.
+- **Baseline Snapshots & Historical Tracking**:
+  - `cry baseline create [TARGET] [-o .cry-baseline.json]`: generates a cryptographic baseline snapshot of current findings.
+  - `cry scan --baseline [.cry-baseline.json]`: filters out previously baselined vulnerabilities from active CI gating.
+  - Baseline tracking reports baselined count in terminal, markdown, JSON, and SARIF exports.
+  - Stale baseline detection: warns visibly when baseline contains fingerprint entries that no longer match any finding in the codebase.
+- **Inline Code Suppressions & `.cryignore`**:
+  - Inline suppression directives: `// cry-ignore: <rule-id> reason: <text>` and `# cry-ignore: <rule-id> reason: <text>` on same or preceding line.
+  - Mandatory justification: suppression requires a non-empty reason; directives without a reason do not apply and emit a visible warning.
+  - `.cryignore` exclusion support: excludes path patterns from scanning (evaluated independently of `.gitignore` and enforced even with `--include-vendor`).
+  - `--show-suppressed` flag: displays suppressed and baselined findings with reasons in terminal and markdown reports.
+- **OASIS SARIF 2.1.0 Exporter, `--ci` Mode & Git Diff Scanning**:
+  - `cry scan --format sarif -o results.sarif` and `--sarif results.sarif`: generates OASIS SARIF 2.1.0 JSON reports compatible with GitHub Code Scanning alerts and IDE viewers.
+  - Mapped severity levels (`CRITICAL`/`HIGH` -> `error`, `MEDIUM` -> `warning`, `LOW`/`INFO` -> `note`).
+  - Embedded CWE tags only when present (`external/cwe/cwe-xxx`).
+  - Partial fingerprints (`primaryLocationLineHash` and `cry/v1`) using deterministic finding fingerprints.
+  - Automatic credential redaction: secrets in code snippets are safely masked (`ghp_***`, `sk-***`).
+  - Preserves inline and baseline suppressions in SARIF results (`kind: inSource` / `kind: external`).
+  - `--ci` mode: non-interactive plain console output (no color escapes or spinners) with deterministic finding ordering.
+  - `--changed-only [ref]`: scans only files modified or staged relative to a Git comparison ref (`auto`, `main`, `HEAD~1`, `origin/main`), with visible fallback to full scan when Git is unavailable or ref does not exist.
+- **GitHub Composite Action & Pre-Commit Hook**:
+  - `action.yml`: Official composite GitHub Action with marketplace branding (`icon: 'shield', color: 'blue'`).
+  - Configurable inputs for `path`, `fail-on`, `baseline`, `ai`, `model`, `base-url`, `api-key`, `sarif`, `changed-only`, and `include-vendor`.
+  - Secret protection: `api-key` is supplied exclusively via the `CRY_LLM_API_KEY` environment variable and is never echoed in logs or CLI argument vectors.
+  - `.pre-commit-hooks.yaml`: Pre-commit hook (`id: cry`) running `cry scan --no-ai --ci --fail-on blocker` on staged files.
+  - Native multi-file CLI scanning (`cry scan file1.py file2.js`) with measured sub-second execution (~0.05s).
+- **Sticky PR Comments with Step Summary Fallback**:
+  - `cry pr-comment`: Posts and updates sticky security verdict comments on GitHub Pull Requests using the GitHub REST API.
+  - Sticky updating: Uses hidden HTML marker `<!-- cry-pr-comment-marker -->` to update the existing comment on re-runs instead of spamming PR threads.
+  - Formats verdict badge, counts table (Blockers, Warnings, Suppressed, Baselined), and top blockers with masked code snippets.
+  - Graceful read-only token fallback: Catches `HTTP 403 Forbidden` (standard on fork PRs with default `GITHUB_TOKEN`) and appends the Markdown audit to `$GITHUB_STEP_SUMMARY` without failing the CI pipeline.
+  - Auto-detection from CI environment: Resolves PR number, repository, and token from `GITHUB_REF`, `GITHUB_EVENT_PATH`, `GITHUB_REPOSITORY`, and `GITHUB_TOKEN`.
+- **Automated Remediation Engine (`cry fix`)**:
+  - `cry fix [TARGET]`: Interactive remediation command displaying unified diffs for findings with suggested replacements.
+  - Pre-application verification: Compares target file slice with finding's `code_snippet`; refuses to apply if lines changed since scan.
+  - Post-application verification & rollback: Re-checks syntax (`ast.parse` for Python, `json.loads` for JSON) after modification; automatically rolls back changes if a syntax error is introduced.
+  - Boundary check: Enforces that target files reside strictly inside the scanned project root (`is_relative_to`), refusing to touch outside files.
+  - Flags: `--dry-run` (preview diffs without modifying disk) and `--yes` (apply without prompting, with explicit caution notice).
+  - Indentation preservation: Automatically matches existing line indentation for clean formatting.
+
+### Changed
+- Bumped version to `0.5.0` in `pyproject.toml` and `cry/__init__.py`.
+- Updated `BENCHMARK.md` with v0.4.2 vs v0.5.0 benchmark comparison (showing 0 recall drop and 0 new false positives).
+- Updated `README.md` with complete documentation for CI gating, SARIF export, GitHub Action, pre-commit hook, `cry fix`, `cry baseline`, and `cry pr-comment`.
+
+---
+
+## [0.4.2] - 2026-11-22
+
+### Added
+- **Deterministic CI Exit Codes (`cry scan`, `cry full`)**:
+  - Defined standard exit codes: `0` (SHIP), `1` (FIX_FIRST), `2` (DONT_SHIP), `3` (tool or configuration error).
+  - Added `--fail-on {blocker,warning,never}` flag (default: `blocker` -> exit code 2 only on blockers, ensuring CI backwards compatibility while gating deployment).
+  - Documented CI gating patterns and exit code tables in `README.md` under "Using CRY in CI".
+- **Independent Ground-Truth Benchmark & Privacy Sanitization**:
+  - Separated regression snapshot (7 blockers, 4 warnings) from independent ground-truth evaluation in `evals/real_apps/manifest.json`.
+  - Added independent ground truth for OWASP NodeGoat pinned commit (`c5cb68a7084e4ae7dcc60e6a98768720a81841e8`): 16 confirmed intentional vulnerabilities + 1 unconfirmed.
+  - Evaluation runner now reports genuine recall over confirmed ground truth (31.25%: 5 found, 11 missed), listings of missed bugs, unconfirmed findings needing review, downgraded/excluded findings, and skipped files.
+  - Relabeled 13-sample dataset as "synthetic regression suite" and removed synthetic baseline row.
+  - Eliminated local path and username privacy leaks across `BENCHMARK.md`, runner output, and results JSON via `sanitize_display_path`.
+- **Accurate Rule Catalog & Secret Documentation**:
+  - Added `cry rules --count` CLI option (reports exact 35 declarative rules: 17 secrets, 18 SAST).
+  - Annotated `cry/rules/catalog/secrets.toml` with provider documentation URLs, confidence scores, and format classifications (`exact`, `loose`, `context-based`).
+  - Corrected documentation claims to cite exact rule counts and format provenance.
+- **Configurable DNS Resolver & Honest Audit Logging**:
+  - Replaced "immutable" claims in `cry/network_auth.py` with "append-only local file".
+  - Network scan audit write failures now emit a visible warning instead of silently swallowing exceptions.
+  - Added `CRY_DOH_RESOLVER` environment variable (defaults to Cloudflare DoH `https://cloudflare-dns.com/dns-query`, supports Google DoH or `system` to use OS resolver).
+- **Repository Hygiene & CI**:
+  - Added GitHub Actions workflow (`.github/workflows/ci.yml`) using pinned commit SHAs for Python 3.11 and 3.12 running `pytest`, `ruff`, and `mypy`.
+  - Added `SECURITY.md` (vulnerability disclosure policy and supported versions).
+  - Added `CONTRIBUTING.md` (development setup, testing principles, and PR guidelines).
+  - Configured `asyncio_default_fixture_loop_scope = "function"` in `pyproject.toml`.
 - **Interactive Menu Multi-Selection & Scan Customization (`cry`)**:
   - Interactive parameter customization in Options 1 (Quick Scan) and 2 (Full Project Audit): toggle `--include-vendor`, `--include-tests-and-docs`, `--all` terminal rollup mode, and direct export to Markdown (`-m`) or JSON (`-o`) without needing manual CLI flags.
   - Interactive benchmark selection (Option 5): choose between Real-App Ground Truth (OWASP NodeGoat pinned commit), Synthetic Regression Suite (13 ground-truth cases), and Side-by-Side Multi-Model Comparisons.
@@ -17,8 +95,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added macOS/Linux POSIX launcher `scripts/cry.sh`.
   - Added GitHub Actions workflow (`.github/workflows/build-binaries.yml`) building standalone, self-contained single-file binaries (`cry-windows.exe`, `cry-macos`, `cry-linux`) via PyInstaller.
   - Added multi-stage production `Dockerfile` for containerized environments.
+
+### Fixed
+- **Unverified Model Name Elimination & Fallback Validation**:
+  - Removed unverified `qwen/qwen3.8-27b` from all configs, menu defaults, documentation, and test assertions.
+  - Default inference models are restricted strictly to user-configured models (`CRY_MODEL`, `CRY_FALLBACK_MODELS`).
+  - Added automatic scan-time validation of configured fallback models against the provider's `/models` endpoint, visibly warning once if a model is unavailable.
+- **AST Taint & NoSQL Security Analysis**:
+  - **JS Taint Analysis Single-Line Resolution**: Resolved false positive where sanitizer assignment and database sink on a single line (e.g. `const id = parseInt(req.query.id); db.query(\`SELECT * FROM u WHERE id = ${id}\`);`) was flagged as SQL injection. Added statement-boundary tracking for single-line multi-statements, ternaries (`cond ? parseInt(req.query.id) : 0`), chained calls (`validator.escape(req.query.id.toString())`), and inline template interpolations.
+  - **NoSQL Operator Injection (`CRY-NOSQL-002`)**: Expanded rule detection to cover query objects built directly from unvalidated request properties (e.g. `db.users.find({ name: req.body.name, pass: req.body.pass })`) which permit operator injection payloads (e.g. `{"$ne": null}`). The rule flags these as a low-confidence `WARNING` (CWE-943, Medium severity) rather than a deployment blocker, and safely suppresses detection when explicit type casting (`String()`, `parseInt()`, `typeof === "string"`) or schema validation (`zod`, `Joi`, `yup`) is present nearby.
 - **Active Model Catalog & Provider Resilience**:
-  - Migrated default Groq LLM model from sunset `llama-3.1-8b-instant` to active high-throughput `openai/gpt-oss-20b` (with `qwen/qwen3.8-27b` fallback).
+  - Migrated default Groq LLM model from sunset `llama-3.1-8b-instant` to active high-throughput `openai/gpt-oss-20b` (with configurable fallback models).
   - Added OpenRouter secondary fallback support (`CRY_FAILOVER=on`) with Privacy Guard boundaries.
   - Added terminal UX hints in `cry configure` explaining hidden key entry to prevent shoulder-surfing, plus masked key confirmation upon saving.
 - **Documentation & CLI Guide**:
@@ -67,7 +154,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **Rules Catalog Expansion**:
-  - **Secrets Catalog (`secrets.toml`)**: Added verified prefix-based patterns for OpenRouter (`sk-or-v1-`), Anthropic (`sk-ant-api03-`), Pinecone (`pcsk_`), LangSmith (`lsv2_pt_`), and Replicate (`r8_`). Added context-aware, Shannon-entropy rules for Cohere and Together AI API keys.
+  - **Secrets Catalog (`secrets.toml`)**: Added prefix-based patterns (documented in provider docs where linked in the rule file) for OpenRouter (`sk-or-v1-`), Anthropic (`sk-ant-api03-`), Pinecone (`pcsk_`), LangSmith (`lsv2_pt_`), and Replicate (`r8_`). Added context-aware, Shannon-entropy rules for Cohere and Together AI API keys.
   - **Web & Framework SAST (`sast.toml`)**: Added precision sink rules for Flask/Jinja2 SSTI (`render_template_string`), Prisma raw SQL injection (`$queryRawUnsafe`, `$executeRawUnsafe`), disabled JWT verification (`verify=False`, `ignoreExpiration: true`, `algorithm: 'none'`), CORS reflection with credentials (`Access-Control-Allow-Credentials: true`), and Vue `v-html` non-constant binding without sanitizer.
   - **AI-Application Rules (`sast.toml`)**: Added detection for prompt construction taking untrusted tainted inputs (`CWE-1427`), excessive agency in agent tools (`CWE-1426`), unvalidated LLM output passed to execution sinks (`eval`, `exec`, `subprocess.Popen`), RAG file ingestion, and frontend exposures of server-side AI API tokens.
 - **Multi-Model Failover & Privacy Guard**:

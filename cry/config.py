@@ -53,16 +53,10 @@ class Settings:
     )
 
     # Configurable Fallback Models Pool (used when primary model hits rate limits or 404s)
+    # Defaults must be safe: use only the model the user configured, plus fallbacks set by the user
     _env_fallbacks = os.getenv("CRY_LLM_FALLBACK_MODELS", "")
     FALLBACK_MODELS: list[str] = (
-        [m.strip() for m in _env_fallbacks.split(",") if m.strip()]
-        if _env_fallbacks
-        else [
-            "openai/gpt-oss-20b",
-            "qwen/qwen3.8-27b",
-            "openai/gpt-oss-120b",
-            "llama-3.3-70b-versatile",
-        ]
+        [m.strip() for m in _env_fallbacks.split(",") if m.strip()] if _env_fallbacks else []
     )
 
     @classmethod
@@ -70,32 +64,15 @@ class Settings:
         cls, base_url: str | None = None, current_model: str | None = None
     ) -> list[str]:
         """Return prioritized list of alternative models when primary model hits rate limits or is unavailable."""
-        url = (base_url or cls.LLM_BASE_URL).lower()
         curr = current_model or cls.LLM_MODEL
         candidates: list[str] = []
 
         if cls.FALLBACK_MODELS:
             for m in cls.FALLBACK_MODELS:
-                if m not in candidates:
+                if m not in candidates and m != curr:
                     candidates.append(m)
 
-        # Provider specific defaults if not already present
-        if "groq.com" in url:
-            for m in [
-                "llama-3.1-8b-instant",
-                "qwen/qwen3.8-27b",
-                "openai/gpt-oss-20b",
-                "openai/gpt-oss-120b",
-                "llama-3.3-70b-versatile",
-            ]:
-                if m not in candidates:
-                    candidates.append(m)
-        elif "openai.com" in url:
-            for m in ["gpt-4o-mini", "gpt-4o", "gpt-3.5-turbo"]:
-                if m not in candidates:
-                    candidates.append(m)
-
-        return [m for m in candidates if m != curr]
+        return candidates
 
     @classmethod
     def override(

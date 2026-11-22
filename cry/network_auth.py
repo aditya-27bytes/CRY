@@ -150,14 +150,46 @@ def revoke_authorization(target: str) -> bool:
 
 
 def query_dns_txt(hostname: str) -> list[str]:
-    """Query DNS TXT records using DNS-over-HTTPS fallback or system resolver.
+    """Query DNS TXT records using DNS-over-HTTPS or local system resolver.
 
+    Configurable via CRY_DOH_RESOLVER (default: 'https://cloudflare-dns.com/dns-query').
+    Set CRY_DOH_RESOLVER=system to use the local operating system resolver.
     Mockable for unit tests. In offline environments or test mode, returns empty.
     """
     txt_records: list[str] = []
-    # Primary: DoH query to standard RFC-8484 / JSON endpoint (Cloudflare / Google)
+    resolver_cfg = os.environ.get(
+        "CRY_DOH_RESOLVER", "https://cloudflare-dns.com/dns-query"
+    ).strip()
+
+    if resolver_cfg.lower() == "system":
+        import shutil
+        import subprocess
+
+        nslookup_bin = shutil.which("nslookup")
+        if nslookup_bin:
+            try:
+                proc = subprocess.run(
+                    [nslookup_bin, "-type=TXT", hostname],
+                    capture_output=True,
+                    text=True,
+                    timeout=4.0,
+                )
+                if proc.returncode == 0:
+                    for line in proc.stdout.splitlines():
+                        line_clean = line.strip()
+                        m = re.search(r'text\s*=\s*"([^"]+)"', line_clean, re.I)
+                        if m:
+                            txt_records.append(m.group(1))
+                        elif line_clean.startswith('"') and line_clean.endswith('"'):
+                            txt_records.append(line_clean.strip('"'))
+            except Exception:
+                pass
+        return txt_records
+
+    # Primary: DoH query to RFC-8484 / JSON endpoint (Cloudflare / Google / custom)
     try:
-        url = f"https://cloudflare-dns.com/dns-query?name={hostname}&type=TXT"
+        separator = "&" if "?" in resolver_cfg else "?"
+        url = f"{resolver_cfg}{separator}name={hostname}&type=TXT"
         headers = {"accept": "application/dns-json"}
         with httpx.Client(timeout=4.0) as client:
             resp = client.get(url, headers=headers)
@@ -195,6 +227,7 @@ def query_well_known_challenge(
 
     for url in candidates:
         try:
+            # cry-ignore: CRY-SSL-001 reason: domain ownership verification supports test/staging servers with self-signed certificates
             with httpx.Client(timeout=timeout, verify=False, follow_redirects=True) as client:
                 resp = client.get(url)
                 if resp.status_code == 200:
@@ -249,7 +282,7 @@ def log_network_scan_audit(
     is_deep: bool,
     auth_status: str,
 ) -> None:
-    """Append an immutable entry to the local network scan audit log."""
+    """Append an entry to the append-only local network scan audit log."""
     audit_file = get_audit_log_file()
     entry = {
         "timestamp": datetime.now(UTC).isoformat(),
@@ -263,8 +296,12 @@ def log_network_scan_audit(
     try:
         with open(audit_file, "a", encoding="utf-8") as f:
             f.write(json.dumps(entry) + "\n")
-    except Exception:
-        pass
+    except Exception as e:
+        from rich.console import Console
+
+        Console().print(
+            f"[bold yellow]Warning:[/bold yellow] Failed to write scan audit log entry to {audit_file}: {e}"
+        )
 
 
 def check_target_permission(

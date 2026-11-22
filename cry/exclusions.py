@@ -259,11 +259,11 @@ class GitIgnoreMatcher:
 
     def __init__(self, root_dir: Path) -> None:
         self.root_dir = root_dir.resolve()
-        # Stores tuples of (is_negated, pattern, dir_only, anchored, base_dir)
-        self.rules: list[tuple[bool, str, bool, bool, Path]] = []
+        # Stores tuples of (is_negated, pattern, dir_only, anchored, base_dir, source_type)
+        self.rules: list[tuple[bool, str, bool, bool, Path, str]] = []
         self._load()
 
-    def _parse_file(self, ignore_path: Path) -> None:
+    def _parse_file(self, ignore_path: Path, source_type: str = "gitignore") -> None:
         try:
             content = ignore_path.read_text(encoding="utf-8", errors="ignore")
         except OSError:
@@ -284,7 +284,7 @@ class GitIgnoreMatcher:
             if anchored:
                 line = line[1:]
             if line:
-                self.rules.append((is_negated, line, dir_only, anchored, base_dir))
+                self.rules.append((is_negated, line, dir_only, anchored, base_dir, source_type))
 
     def _load(self) -> None:
         # Check parent hierarchy up to git root or filesystem root to inherit repository ignore rules
@@ -301,7 +301,8 @@ class GitIgnoreMatcher:
             for name in (".gitignore", ".cryignore"):
                 ignore_file = d / name
                 if ignore_file.is_file():
-                    self._parse_file(ignore_file)
+                    source_type = "cryignore" if name == ".cryignore" else "gitignore"
+                    self._parse_file(ignore_file, source_type=source_type)
 
     def is_ignored(self, path: Path) -> bool:
         if not self.rules:
@@ -310,7 +311,50 @@ class GitIgnoreMatcher:
         p_res = path.resolve()
         ignored = False
 
-        for is_negated, pattern, _dir_only, anchored, base_dir in self.rules:
+        for is_negated, pattern, _dir_only, anchored, base_dir, _source in self.rules:
+            try:
+                rel_path = p_res.relative_to(base_dir)
+            except ValueError:
+                continue
+
+            rel_str = str(rel_path).replace("\\", "/")
+            parts = rel_path.parts
+
+            matched = False
+            if anchored:
+                matched = (
+                    fnmatch.fnmatch(rel_str, pattern)
+                    or rel_str.startswith(f"{pattern}/")
+                    or fnmatch.fnmatch(rel_str, f"{pattern}/*")
+                    or fnmatch.fnmatch(rel_str, f"{pattern}/**")
+                )
+            elif "/" not in pattern:
+                matched = any(fnmatch.fnmatch(part, pattern) for part in parts)
+            else:
+                matched = (
+                    fnmatch.fnmatch(rel_str, pattern)
+                    or rel_str.startswith(f"{pattern}/")
+                    or fnmatch.fnmatch(rel_str, f"*/{pattern}")
+                    or fnmatch.fnmatch(rel_str, f"*/{pattern}/*")
+                    or fnmatch.fnmatch(rel_str, f"*/{pattern}/**")
+                    or fnmatch.fnmatch(rel_str, f"**/{pattern}/*")
+                )
+
+            if matched:
+                ignored = not is_negated
+
+        return ignored
+
+    def is_cryignored(self, path: Path) -> bool:
+        """Check specifically if path matches any .cryignore patterns."""
+        cry_rules = [r for r in self.rules if r[5] == "cryignore"]
+        if not cry_rules:
+            return False
+
+        p_res = path.resolve()
+        ignored = False
+
+        for is_negated, pattern, _dir_only, anchored, base_dir, _ in cry_rules:
             try:
                 rel_path = p_res.relative_to(base_dir)
             except ValueError:
@@ -373,6 +417,10 @@ def should_skip_path(
     except OSError:
         return SkipDecision(True, "unreadable")
 
+    # 3. Always honor .cryignore patterns even if include_vendor is True
+    if gitignore and gitignore.is_cryignored(file_path):
+        return SkipDecision(True, "cryignore")
+
     # If include_vendor is True, do not skip vendor, minified, bundled, lockfile, or gitignored files
     if include_vendor:
         return SkipDecision(False)
@@ -432,6 +480,7 @@ class ExclusionStats:
         counts = self.counts
         items = []
         for reason in [
+            "cryignore",
             "vendor",
             "minified",
             "bundled",

@@ -121,3 +121,15 @@ def test_bare_cry_rules_cli_command() -> None:
     assert result.exit_code == 0
     assert "Declarative Security Rules Catalog" in result.output
     assert "active rules" in result.output
+
+
+def test_cry_rules_count_cli_option() -> None:
+    """'cry rules --count' prints the numeric rule count."""
+    from typer.testing import CliRunner
+
+    from cry.cli import app
+
+    runner = CliRunner()
+    result = runner.invoke(app, ["rules", "--count"])
+    assert result.exit_code == 0
+    assert result.output.strip() == "35"
