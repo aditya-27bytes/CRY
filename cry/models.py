@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -64,7 +64,13 @@ class Finding(BaseModel):
     code_snippet: str | None = Field(default=None, description="Snippet of offending code")
     cwe_id: str | None = Field(default=None, description="CWE identifier (e.g. CWE-89)")
     fix_hint: str | None = Field(default=None, description="Actionable instruction on how to fix")
-    suggested_fix: str | None = Field(default=None, description="Exact replacement code or pattern")
+    suggested_fix: str | None = Field(
+        default=None, description="Replacement code or illustrative example snippet"
+    )
+    fix_kind: Literal["verified", "example"] = Field(
+        default="example",
+        description="Whether suggested_fix is a deterministic context-derived fix ('verified') or a generic example ('example')",
+    )
     raw_evidence: str | None = Field(default=None, description="Raw tool output/payload")
     confidence: float = Field(
         default=1.0,
@@ -146,7 +152,11 @@ class TriagedFinding(BaseModel):
         description="Clear, actionable instructions on how to fix the issue"
     )
     suggested_replacement_code: str | None = Field(
-        default=None, description="Exact code diff or replacement snippet"
+        default=None, description="Replacement snippet or illustrative example code"
+    )
+    replacement_kind: Literal["verified", "ai", "example"] | None = Field(
+        default=None,
+        description="Origin of suggested_replacement_code: 'verified' (deterministic AST/token rewrite), 'ai' (LLM-proposed), or 'example' (illustrative template)",
     )
     triaged_by_model: str | None = Field(
         default=None, description="Model identifier that triaged this finding"

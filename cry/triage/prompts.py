@@ -70,7 +70,7 @@ def build_triage_user_prompt(
         lines.append(f"Offending Snippet: {finding.code_snippet or 'None'}")
 
         if context_graphs and (i - 1) < len(context_graphs) and context_graphs[i - 1]:
-            lines.append("AST DATAFLOW & STRUCTURAL GRAPH:")
+            lines.append("TAINT DATAFLOW & STRUCTURAL GRAPH:")
             lines.append(context_graphs[i - 1] or "")
 
         if context:

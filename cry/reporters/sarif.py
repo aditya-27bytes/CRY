@@ -3,7 +3,10 @@
 Conforms to OASIS SARIF v2.1.0 specification for GitHub Code Scanning and IDE integration:
 - Maps CRY severities to SARIF levels (error, warning, note).
 - Includes rule definitions with help, markdown documentation, and CWE tags when present.
-- Records partial fingerprints (primaryLocationLineHash, cry/v1) for stable tracking.
+- Records CRY deterministic fingerprint under `partialFingerprints["cry/v1"]` and omits
+  `primaryLocationLineHash` so `github/codeql-action/upload-sarif` can compute GitHub's native
+  line hash from checked-out source files.
+  Ref: https://docs.github.com/en/code-security/code-scanning/integrating-with-code-scanning/sarif-support-for-code-scanning#providing-data-to-track-code-scanning-alerts-across-runs
 - Redacts/masks raw secret values in code snippets.
 - Preserves inline and baseline suppressions in SARIF results.
 """
@@ -19,6 +22,9 @@ from cry import __version__
 from cry.fingerprints import normalize_relative_path
 from cry.models import Severity, TriagedFinding, VerdictReport
 
+# Standard SARIF 2.1.0 schema URI recognized by GitHub Code Scanning & IDE viewers
+# Official OASIS Errata 01 schema:
+# https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json
 SARIF_SCHEMA_URI = "https://json.schemastore.org/sarif-2.1.0.json"
 SARIF_VERSION = "2.1.0"
 
@@ -127,12 +133,17 @@ def generate_sarif_dict(report: VerdictReport) -> dict[str, Any]:
         rule_id = f.rule_id or f.cwe_id or f.tool or "CRY-GENERIC"
         rule_idx = rule_indices.get(rule_id, 0)
         level = severity_to_sarif_level(f.severity)
-        norm_path = normalize_relative_path(f.file_path)
+        norm_path = normalize_relative_path(f.file_path) or "."
 
         line_start = max(1, f.line_start or 1)
         line_end = max(line_start, f.line_end or line_start)
         masked_code = _mask_snippet_secrets(f.code_snippet)
 
+        # Omit `primaryLocationLineHash`: CRY's SHA-256 fingerprint does not match
+        # github/codeql-action/upload-sarif's internal 64-bit hash:occurrence format.
+        # Omitting it allows upload-sarif to calculate primaryLocationLineHash from
+        # checked-out source files while preserving CRY's own `cry/v1` fingerprint.
+        # Ref: https://docs.github.com/en/code-security/code-scanning/integrating-with-code-scanning/sarif-support-for-code-scanning
         result_item: dict[str, Any] = {
             "ruleId": rule_id,
             "ruleIndex": rule_idx,
@@ -158,7 +169,6 @@ def generate_sarif_dict(report: VerdictReport) -> dict[str, Any]:
                 }
             ],
             "partialFingerprints": {
-                "primaryLocationLineHash": f.fingerprint,
                 "cry/v1": f.fingerprint,
             },
             "properties": {

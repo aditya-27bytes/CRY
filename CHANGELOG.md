@@ -6,6 +6,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.5.1] - 2026-11-25
+
+### Fixed
+- **Safe `cry fix` Remediation (`cry/remediation.py`, `cry/commands/fix.py`)**:
+  - Separated deterministic, context-derived fixes (`fix_kind="verified"`) from generic rule example snippets (`fix_kind="example"`). Terminal and Markdown reports now label example snippets as `Example (not applicable as-is)`, and `cry fix` refuses to write them even with `--yes`.
+  - Applied fixes (including AI-suggested `suggested_replacement_code`) now validate project-root path boundaries, reject undefined names introduced in Python AST scope (with rollback), check or deterministically insert required stdlib imports, run `node --check` on JavaScript files (warning on TypeScript or missing `node`), and re-run the matching scanner to roll back automatically if any new finding appears.
+  - Deduplicated candidate fixes by `(file_path, line_start)` to prevent stale line shifts when multiple findings hit the same line.
+- **Documentation & Taint Label Accuracy (`cry/scanners/taint.py`, `cry/triage/context_graph.py`, `README.md`, `BENCHMARK.md`, `docs/MODELS.md`, `SECURITY.md`)**:
+  - Restricted `AST` wording exclusively to Python (`ast.NodeVisitor`), updating JavaScript/TypeScript taint analysis descriptions and context-graph labels to `JS/TS Statement Dataflow` / statement-level analysis with pattern matching.
+  - Added a Known Limitations section covering non-parser JS/TS taint tracking, lack of cross-file flows, and verified-only `cry fix` execution, and corrected unverified counts/claims to align with `cry rules --count`.
+- **SARIF 2.1.0 Fingerprint Alignment (`cry/reporters/sarif.py`, `tests/test_sarif_and_ci.py`)**:
+  - Omitted unverified `partialFingerprints.primaryLocationLineHash` while keeping `"cry/v1"` fingerprints, recorded GitHub's official SARIF documentation reference, normalized empty location URIs to `"."`, and added offline OASIS SARIF 2.1.0 structural validation tests.
+- **Baseline CLI Argument Handling (`cry/cli.py`, `cry/commands/scan.py`)**:
+  - Added `--use-baseline` to `cry scan` and `cry full` (defaulting to `.cry-baseline.json` in the scan target) and rejected option-like `--baseline` values (starting with `-`) with exit code `3` so `--baseline` no longer swallows adjacent flags.
+
+### Added
+- **Baseline Lifecycle Subcommands (`cry/baseline.py`, `cry/commands/baseline.py`)**: Added `cry baseline update` (with explicit CI ratchet warning) and `cry baseline prune` to remove stale baseline entries cleanly.
+- **Real-GitHub Verification Runbook (`docs/GITHUB_SETUP.md`)**: Documented a step-by-step scratch-repository test plan covering Action blocker gating, Security-tab SARIF upload, sticky PR comment creation/in-place updates, and read-only fork PR `$GITHUB_STEP_SUMMARY` fallback (live GitHub verification remains pending).
+
+### Security & CI
+- **Least-Privilege & Pinned Workflows (`.github/workflows/ci.yml`, `.github/workflows/build-binaries.yml`)**: Enforced `permissions: contents: read` on CI and binary build workflows, pinned all third-party actions in `build-binaries.yml` to full commit SHAs, added a TODO to pin `pyinstaller`, and enabled `ruff format --check` and `mypy` verification in `ci.yml`.
+
+---
+
 ## [0.5.0] - 2026-11-22
 
 ### Added
@@ -39,7 +63,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Configurable inputs for `path`, `fail-on`, `baseline`, `ai`, `model`, `base-url`, `api-key`, `sarif`, `changed-only`, and `include-vendor`.
   - Secret protection: `api-key` is supplied exclusively via the `CRY_LLM_API_KEY` environment variable and is never echoed in logs or CLI argument vectors.
   - `.pre-commit-hooks.yaml`: Pre-commit hook (`id: cry`) running `cry scan --no-ai --ci --fail-on blocker` on staged files.
-  - Native multi-file CLI scanning (`cry scan file1.py file2.js`) with measured sub-second execution (~0.05s).
+  - Native multi-file CLI scanning (`cry scan file1.py file2.js`) for pre-commit integration.
 - **Sticky PR Comments with Step Summary Fallback**:
   - `cry pr-comment`: Posts and updates sticky security verdict comments on GitHub Pull Requests using the GitHub REST API.
   - Sticky updating: Uses hidden HTML marker `<!-- cry-pr-comment-marker -->` to update the existing comment on re-runs instead of spamming PR threads.
@@ -101,8 +125,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Removed unverified `qwen/qwen3.8-27b` from all configs, menu defaults, documentation, and test assertions.
   - Default inference models are restricted strictly to user-configured models (`CRY_MODEL`, `CRY_FALLBACK_MODELS`).
   - Added automatic scan-time validation of configured fallback models against the provider's `/models` endpoint, visibly warning once if a model is unavailable.
-- **AST Taint & NoSQL Security Analysis**:
-  - **JS Taint Analysis Single-Line Resolution**: Resolved false positive where sanitizer assignment and database sink on a single line (e.g. `const id = parseInt(req.query.id); db.query(\`SELECT * FROM u WHERE id = ${id}\`);`) was flagged as SQL injection. Added statement-boundary tracking for single-line multi-statements, ternaries (`cond ? parseInt(req.query.id) : 0`), chained calls (`validator.escape(req.query.id.toString())`), and inline template interpolations.
+- **Taint Analysis & NoSQL Security Analysis**:
+  - **JS Taint Analysis Single-Line Resolution**: Resolved false positive where sanitizer assignment and database sink on a single line (e.g. `const id = parseInt(req.query.id); db.query(\`SELECT * FROM u WHERE id = ${id}\`);`) was flagged as SQL injection. Added statement-level splitting and pattern-matching tracking for single-line multi-statements, ternaries (`cond ? parseInt(req.query.id) : 0`), chained calls (`validator.escape(req.query.id.toString())`), and inline template interpolations.
   - **NoSQL Operator Injection (`CRY-NOSQL-002`)**: Expanded rule detection to cover query objects built directly from unvalidated request properties (e.g. `db.users.find({ name: req.body.name, pass: req.body.pass })`) which permit operator injection payloads (e.g. `{"$ne": null}`). The rule flags these as a low-confidence `WARNING` (CWE-943, Medium severity) rather than a deployment blocker, and safely suppresses detection when explicit type casting (`String()`, `parseInt()`, `typeof === "string"`) or schema validation (`zod`, `Joi`, `yup`) is present nearby.
 - **Active Model Catalog & Provider Resilience**:
   - Migrated default Groq LLM model from sunset `llama-3.1-8b-instant` to active high-throughput `openai/gpt-oss-20b` (with configurable fallback models).
@@ -133,7 +157,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added CLI flag `--include-tests-and-docs` to restore full blocker severity when auditing test suites or documentation.
   - Fixed `.gitignore` directory and file exclusion accounting in `cry/exclusions.py` so ignored file counts and reason statistics are accurately recorded in scan summaries.
 - **Taint Analysis**:
-  - Closed confirmed taint tracking gaps in Python (`ast.NodeVisitor`) and JavaScript/TypeScript: propagated taint across string concatenation, f-strings, `str.format`, `%` formatting, `.join()`, and template literals.
+  - Closed confirmed taint tracking gaps in Python (`ast.NodeVisitor` AST) and JavaScript/TypeScript (statement-level pattern matching): propagated taint across string concatenation, f-strings, `str.format`, `%` formatting, `.join()`, and template literals.
   - Propagated taint across dictionary subscripting (`d["k"]`), list indexing, and attribute access.
   - Integrated sanitizers and allowlist guard checks (`int()`, `float()`, `shlex.quote()`, `DOMPurify.sanitize()`, and domain/path allowlist validation).
 - **Vulnerability Detection**:
@@ -141,7 +165,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added detection for Server-Side Request Forgery (`CRY-SSRF-001`, Critical, CWE-918) flagging dynamic outbound HTTP requests (`needle`, `axios`, `fetch`, `requests`, `httpx`) lacking strict allowlists or normalized IP verification.
 - **Real-App Benchmark Harness**:
   - Replaced misleading claims regarding Juice Shop, NodeGoat, and DVWA with an authentic real-app benchmark harness (`cry eval --real-apps`) backed by `evals/real_apps/manifest.json`.
-  - Pinned OWASP NodeGoat to commit `c5cb68a7084e4ae7dcc60e6a98768720a81841e8` with verified ground truth (7 blockers, 4 warnings).
+  - Pinned OWASP NodeGoat to commit `c5cb68a7084e4ae7dcc60e6a98768720a81841e8` with documented ground truth (7 blockers, 4 warnings).
   - Relabeled synthetic test samples as "synthetic regression suite" across all code, datasets, and documentation.
   - Rewrote `BENCHMARK.md` to display actual execution outputs, timestamps, and verifiable commit hashes.
 

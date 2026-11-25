@@ -36,10 +36,11 @@ jobs:
       - name: Check code formatting and linting (ruff)
         run: |
           ruff check cry tests
+          ruff format --check cry tests
 
       - name: Check static typing (mypy)
         run: |
-          mypy cry
+          mypy cry tests
 
       - name: Run test suite (pytest)
         run: |

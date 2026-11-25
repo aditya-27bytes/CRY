@@ -127,6 +127,7 @@ def run_scan(
     show_all_in_terminal: bool = False,
     fail_on: str = "blocker",
     baseline: str | None = None,
+    use_baseline: bool = False,
     show_suppressed: bool = False,
     sarif_output: Path | None = None,
     ci: bool = False,
@@ -139,6 +140,22 @@ def run_scan(
             f"[bold red]Error: Invalid --fail-on option '{fail_on}'. Expected 'blocker', 'warning', or 'never'.[/bold red]"
         )
         return ExitCode.ERROR
+
+    # Prevent '--baseline --other-flag' from silently consuming an option flag as a filename
+    if baseline and baseline.strip().startswith("-"):
+        console.print(
+            f"[bold red]Error: '--baseline' requires an explicit file path (received option '{baseline}').[/bold red]",
+            soft_wrap=True,
+        )
+        console.print(
+            "[dim]Tip: Use [bold]--use-baseline[/bold] to automatically load .cry-baseline.json without a path argument, "
+            "or pass [bold]--baseline <path>[/bold].[/dim]",
+            soft_wrap=True,
+        )
+        return ExitCode.ERROR
+
+    if use_baseline and not baseline:
+        baseline = ".cry-baseline.json"
 
     if ci:
         # CI mode: plain console output with no animations or color escapes

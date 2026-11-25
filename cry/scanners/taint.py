@@ -1,7 +1,9 @@
-"""AST-based Taint and Dataflow Analysis for Python and JavaScript/TypeScript.
+"""Taint and Dataflow Analysis for Python and JavaScript/TypeScript.
 
-Traces variable flow from untrusted Sources (request.args, req.query, argv)
-through assignments, concatenations, dicts/lists, and sanitizers to dangerous Sinks (exec, eval, system, sql, open).
+- Python (`.py`): Intra-file AST visitor (`ast.NodeVisitor`) tracing sources (request.args, sys.argv)
+  through assignments, expressions, dictionaries/lists, and sanitizers to sinks (exec, eval, system, sql, open).
+- JavaScript/TypeScript (`.js`, `.ts`, `.jsx`, `.tsx`): Statement-level analysis with pattern matching
+  (splitting statements and tracking variable propagation with regex rules; not AST parser-based).
 """
 
 import ast
@@ -646,7 +648,7 @@ def _process_js_statement(
 
 
 def analyze_taint_in_javascript(content: str, target_line: int) -> TaintResult | None:
-    """Enhanced regex-structural dataflow analysis for JS/TS route handlers and sinks."""
+    """Statement-level dataflow analysis with pattern matching for JS/TS route handlers and sinks."""
     lines = content.splitlines()
     if target_line < 1 or target_line > len(lines):
         return None

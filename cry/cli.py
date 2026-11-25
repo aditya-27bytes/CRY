@@ -146,7 +146,12 @@ def scan(
         None,
         "--baseline",
         "-b",
-        help="Path to .cry-baseline.json snapshot to ignore previously baselined vulnerabilities",
+        help="Path to a custom baseline JSON file (use --use-baseline for default .cry-baseline.json)",
+    ),
+    use_baseline: bool = typer.Option(
+        False,
+        "--use-baseline",
+        help="Load .cry-baseline.json from the scan target (or current directory) automatically",
     ),
     show_suppressed: bool = typer.Option(
         False,
@@ -200,6 +205,7 @@ def scan(
     api_key_val = _unwrap_param(api_key, None)
     fail_on_val = str(_unwrap_param(fail_on, "blocker"))
     baseline_val = _unwrap_param(baseline, None)
+    use_baseline_val = bool(_unwrap_param(use_baseline, False))
     show_suppressed_val = bool(_unwrap_param(show_suppressed, False))
     format_val = _unwrap_param(report_format, None)
     sarif_val = _unwrap_param(sarif, None)
@@ -235,6 +241,7 @@ def scan(
         show_all_in_terminal=all_findings_val,
         fail_on=fail_on_val,
         baseline=baseline_val,
+        use_baseline=use_baseline_val,
         show_suppressed=show_suppressed_val,
         sarif_output=sarif_output_val,
         ci=ci_val,
@@ -303,7 +310,12 @@ def full(
         None,
         "--baseline",
         "-b",
-        help="Path to .cry-baseline.json snapshot to ignore previously baselined vulnerabilities",
+        help="Path to a custom baseline JSON file (use --use-baseline for default .cry-baseline.json)",
+    ),
+    use_baseline: bool = typer.Option(
+        False,
+        "--use-baseline",
+        help="Load .cry-baseline.json from the scan target (or current directory) automatically",
     ),
     show_suppressed: bool = typer.Option(
         False,
@@ -343,6 +355,7 @@ def full(
     api_key_val = _unwrap_param(api_key, None)
     fail_on_val = str(_unwrap_param(fail_on, "blocker"))
     baseline_val = _unwrap_param(baseline, None)
+    use_baseline_val = bool(_unwrap_param(use_baseline, False))
     show_suppressed_val = bool(_unwrap_param(show_suppressed, False))
     format_val = _unwrap_param(report_format, None)
     sarif_val = _unwrap_param(sarif, None)
@@ -363,6 +376,7 @@ def full(
         api_key=api_key_val,
         fail_on=fail_on_val,
         baseline=baseline_val,
+        use_baseline=use_baseline_val,
         show_suppressed=show_suppressed_val,
         report_format=format_val,
         sarif=sarif_val,

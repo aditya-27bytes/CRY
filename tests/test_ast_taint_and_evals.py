@@ -84,7 +84,32 @@ def login_user(req):
         cg = build_context_graph(Path(td), "endpoint.py", 6)
         prompt_text = cg.format_for_llm_prompt()
         assert "login_user" in prompt_text
+        assert "Python AST Dataflow" in prompt_text
         assert "CONFIRMED TAINT" in prompt_text or "req.args" in prompt_text
+
+
+def test_context_graph_labels_js_as_statement_dataflow_not_ast() -> None:
+    """JS/TS ContextGraph and SAST description must report Statement Dataflow, never AST."""
+    from cry.scanners.sast import scan_file as sast_scan_file
+
+    with tempfile.TemporaryDirectory() as td:
+        js_file = Path(td) / "route.js"
+        js_file.write_text(
+            "function handle(req, res) {\n"
+            "    const q = req.query.name;\n"
+            "    db.query('SELECT * FROM u WHERE n=' + q);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        cg = build_context_graph(Path(td), "route.js", 3)
+        prompt_text = cg.format_for_llm_prompt()
+        assert "JS/TS Statement Dataflow" in prompt_text
+        assert "AST Dataflow" not in prompt_text
+
+        findings = sast_scan_file(js_file, Path(td))
+        assert len(findings) >= 1
+        assert all("AST Dataflow" not in f.description for f in findings)
+        assert any("Statement Dataflow" in f.description for f in findings)
 
 
 def test_byom_model_benchmark_offline() -> None:

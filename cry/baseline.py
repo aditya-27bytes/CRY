@@ -151,3 +151,46 @@ def filter_baseline_findings(
         )
 
     return active, baselined, len(baselined), stale_count
+
+
+def prune_baseline(
+    findings: Sequence[Finding],
+    target_path: Path,
+    baseline_path: Path,
+) -> tuple[Path, int, int]:
+    """Remove stale entries from an existing baseline snapshot without adding new findings.
+
+    Returns:
+        tuple of (baseline_path, pruned_count, retained_count)
+
+    Raises:
+        FileNotFoundError: When `baseline_path` does not exist.
+        ValueError: When `baseline_path` cannot be parsed as valid BaselineData.
+    """
+    if not baseline_path.is_file():
+        raise FileNotFoundError(f"Baseline file not found: {baseline_path}")
+
+    try:
+        raw = json.loads(baseline_path.read_text(encoding="utf-8"))
+        existing = BaselineData.model_validate(raw)
+    except Exception as e:
+        raise ValueError(f"Invalid baseline JSON '{baseline_path}': {e}") from e
+
+    assign_fingerprints(findings, base_dir=target_path)
+    current_fps = {f.fingerprint for f in findings}
+
+    existing_fps = set(existing.fingerprints) | {e.fingerprint for e in existing.findings}
+    retained_entries = [e for e in existing.findings if e.fingerprint in current_fps]
+    retained_fps = sorted({e.fingerprint for e in retained_entries} | (existing_fps & current_fps))
+    pruned_count = len(existing_fps - set(retained_fps))
+
+    updated = BaselineData(
+        cry_version=__version__,
+        created_at=datetime.now(UTC).isoformat(),
+        target=str(target_path),
+        total_findings=len(retained_fps),
+        fingerprints=retained_fps,
+        findings=retained_entries,
+    )
+    baseline_path.write_text(updated.model_dump_json(indent=2), encoding="utf-8")
+    return baseline_path, pruned_count, len(retained_fps)

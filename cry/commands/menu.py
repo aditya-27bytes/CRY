@@ -130,9 +130,24 @@ def run_guide(console: Console) -> None:
         "cry baseline create .",
     )
     guide_table.add_row(
+        "cry baseline update [target]",
+        "Re-records current findings into baseline snapshot (manual refresh only)",
+        "cry baseline update .",
+    )
+    guide_table.add_row(
+        "cry baseline prune [target]",
+        "Removes resolved/stale entries from baseline without absorbing new findings",
+        "cry baseline prune .",
+    )
+    guide_table.add_row(
+        "cry scan --use-baseline",
+        "Scans repository ignoring findings recorded in default .cry-baseline.json",
+        "cry scan . --use-baseline",
+    )
+    guide_table.add_row(
         "cry scan --baseline <file>",
-        "Scans repository ignoring previously baselined vulnerabilities",
-        "cry scan --baseline .cry-baseline.json",
+        "Scans repository using an explicit custom baseline snapshot file path",
+        "cry scan --baseline path/to/baseline.json",
     )
     guide_table.add_row(
         "cry scan --show-suppressed",

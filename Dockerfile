@@ -2,7 +2,7 @@ FROM python:3.11-slim
 
 LABEL org.opencontainers.image.title="CRY Security Scanner" \
       org.opencontainers.image.description="Open-source security testing platform for indie developers and small teams" \
-      org.opencontainers.image.version="0.5.0"
+      org.opencontainers.image.version="0.5.1"
 
 WORKDIR /workspace
 

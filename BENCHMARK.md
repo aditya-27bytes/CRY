@@ -9,8 +9,8 @@
 Independent ground-truth benchmark and regression snapshot evaluated against the codebase of **OWASP NodeGoat** (pinned commit `c5cb68a7084e4ae7dcc60e6a98768720a81841e8`), tracked in `evals/real_apps/manifest.json` and verifiable via `cry eval --real-apps`.
 
 ### Execution Details
-- **CRY Version**: `0.5.0`
-- **Execution Date**: `2026-11-22`
+- **CRY Version**: `0.5.1`
+- **Execution Date**: `2026-11-25`
 - **Target Repository**: `https://github.com/OWASP/NodeGoat.git`
 - **Target Commit**: `c5cb68a7084e4ae7dcc60e6a98768720a81841e8`
 - **Scan Command**: `cry eval --real-apps` (or `cry scan targets/nodegoat --no-ai`)
@@ -24,8 +24,8 @@ Independent ground-truth benchmark and regression snapshot evaluated against the
 | **Known Bugs Found (TP)** | 5 | 5 | **0 regression** (detection parity maintained) |
 | **Known Bugs Missed (FN)** | 11 | 11 | Unchanged (detection scope preserved) |
 | **Recall (Confirmed Ground Truth)** | **31.25%** | **31.25%** | **0.00% drop** (exact recall maintained) |
-| **Regression Snapshot Blockers** | 7 | 7 | **MATCH** (output invariance verified) |
-| **Regression Snapshot Warnings** | 4 | 4 | **MATCH** (output invariance verified) |
+| **Regression Snapshot Blockers** | 7 | 7 | **MATCH** (`cry eval --real-apps`) |
+| **Regression Snapshot Warnings** | 4 | 4 | **MATCH** (`cry eval --real-apps`) |
 | **New False Positives Introduced** | 0 | 0 | **0 new false alarms** |
 | **Downgraded Findings in Fixtures/Docs** | 3 | 3 | Identical exclusion behavior |
 | **Excluded Files Skipped** | 42 | 42 | 15 vendor, 1 lockfile, 4 docs, 21 test, 1 build config |
@@ -33,7 +33,7 @@ Independent ground-truth benchmark and regression snapshot evaluated against the
 | **Baseline Snapshot Support** | None | Supported (`cry baseline`) | Historical debt isolated from active CI gating |
 | **Inline Suppression Directives** | None | Supported (`cry-ignore`) | Reason-enforced inline developer suppression |
 | **Standard SARIF 2.1.0 Export** | None | Supported (`--format sarif`) | Direct upload to GitHub Code Scanning |
-| **Automated Remediation Engine** | None | Supported (`cry fix`) | Interactive diffs, AST syntax rollback |
+| **Automated Remediation Engine** | None | Supported (`cry fix`) | Context-derived verified fixes only (`Example` snippets skipped); AST/import/`node --check` & scanner re-run rollback |
 
 ### 1. Independent Ground-Truth Evaluation
 Evaluated against 16 confirmed intentional vulnerabilities documented in NodeGoat's source code and tutorial guides:
@@ -96,7 +96,7 @@ Ground Truth Recall: 31.25% (5 found, 11 missed over 16 confirmed items)
 
 ## Synthetic Regression Suite (13 Curated Samples)
 
-Regression testing across 13 synthetic test cases (7 vulnerable patterns, 6 safe traps) ensuring core SAST and secrets detectors remain stable:
+Regression testing across 13 synthetic test cases (`evals/datasets/manifest.json`: 7 vulnerable patterns, 6 safe traps), runnable via `cry eval --no-ai`:
 
 | Suite Version | Total Cases | Found (TP) | Missed (FN) | False Alarms (FP) | True Negatives (TN) | Precision | Recall | F1 Score |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -104,7 +104,7 @@ Regression testing across 13 synthetic test cases (7 vulnerable patterns, 6 safe
 
 ### Detection Capabilities
 - **Secrets Signatures**: Pattern detection with Shannon-entropy validation across major API credentials (documented in provider docs linked in `.toml` rule files).
-- **Web & Framework SAST**: Intra-file AST taint propagation across string concatenation, template literals, and subscript dictionaries; rules for SQL injection, command injection, dynamic `eval()`, path traversal, SSRF, and NoSQL injection.
-- **AI-Application Rules**: AST detection of untrusted prompt construction (`CWE-1427`), excessive agency in agent tools (`CWE-1426`), unvalidated LLM output to execution sinks (`eval`/`exec`/`subprocess`), RAG file injection, and frontend AI token exposures.
+- **Web & Framework SAST**: Intra-file Python AST taint propagation (`ast.NodeVisitor`) and JS/TS statement-level pattern matching across string concatenation, template literals, and subscript dictionaries; rules for SQL injection, command injection, dynamic `eval()`, path traversal, SSRF, and NoSQL injection.
+- **AI-Application Rules**: Pattern detection of untrusted prompt concatenation (`CWE-1427`), excessive agency in agent tools (`CWE-1426`), unvalidated LLM output to execution sinks (`eval`/`exec`/`subprocess`), RAG file injection, and frontend AI token exposures.
 - **Passive Network Footprint**: Zero-packet network footprint discovery (`cry net --footprint .`) normalizing integer dwords, octal, hex, and IPv6-mapped IP formats.
 - **Authorized Active Network Probing**: Pre-flight authorization gate (DNS TXT / HTTP well-known token), `--allow-local` isolation, DNS rebinding mitigation, public database/cache exposure alerts, TLS reviews, and append-only local audit logs.

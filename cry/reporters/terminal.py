@@ -118,9 +118,12 @@ def print_verdict_report(
             details.append(f"[bold green]💡 How to fix:[/bold green] {item.fix_recommendation}")
 
             if item.suggested_replacement_code:
-                details.append(
-                    f"[bold green]🟢 Replacement Code:[/bold green]\n[green]   {item.suggested_replacement_code}[/green]"
+                label = (
+                    "[bold yellow]🟡 Example (not applicable as-is):[/bold yellow]"
+                    if item.replacement_kind == "example"
+                    else "[bold green]🟢 Replacement Code:[/bold green]"
                 )
+                details.append(f"{label}\n[green]   {item.suggested_replacement_code}[/green]")
 
             table.add_row(str(idx), rule_header, loc, "\n".join(details))
 

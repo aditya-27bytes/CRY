@@ -78,3 +78,30 @@ def test_multi_file_scan_cli(tmp_path: Path) -> None:
     assert result.exit_code == 0
     assert "Files scanned:          2" in result.output
     assert "SAFE TO SHIP" in result.output
+
+
+def test_workflows_pin_shas_and_least_privilege_permissions() -> None:
+    """Every workflow under .github/workflows must declare least-privilege permissions and SHA-pin all actions."""
+    import re
+
+    workflows = sorted(Path(".github/workflows").glob("*.yml"))
+    assert len(workflows) >= 2
+
+    sha_uses_re = re.compile(
+        r"uses:\s*([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)?)@([0-9a-f]{40})\b"
+    )
+    any_uses_re = re.compile(r"uses:\s*(\S+)")
+
+    for wf in workflows:
+        text = wf.read_text(encoding="utf-8")
+        assert "permissions:" in text, f"{wf.name} must declare explicit permissions"
+        assert "contents: read" in text, f"{wf.name} must declare contents: read"
+        assert "write-all" not in text, f"{wf.name} must never use write-all"
+
+        uses_lines = [line.strip() for line in text.splitlines() if "uses:" in line]
+        assert uses_lines, f"{wf.name} should contain action steps"
+        for line in uses_lines:
+            assert any_uses_re.search(line), f"Unexpected uses line in {wf.name}: {line}"
+            assert sha_uses_re.search(line), (
+                f"Unpinned action reference in {wf.name} (expected 40-char commit SHA): {line}"
+            )

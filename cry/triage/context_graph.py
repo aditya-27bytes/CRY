@@ -1,4 +1,4 @@
-"""Context Graph builder: extracts structural scope, security middleware, and AST dataflow."""
+"""Context Graph builder: extracts structural scope, security middleware, and Python AST / JS-TS statement-level dataflow."""
 
 import ast
 import re
@@ -29,21 +29,23 @@ class ContextGraph:
         if self.security_imports:
             sections.append(f"Security Libraries Present: {', '.join(self.security_imports)}")
         if self.taint_analysis:
+            is_py = Path(self.file_path).suffix.lower() == ".py"
+            flow_label = "Python AST Dataflow" if is_py else "JS/TS Statement Dataflow"
             if self.taint_analysis.is_tainted:
                 chain = " -> ".join(self.taint_analysis.dataflow_chain) or "Direct"
                 sections.append(
-                    f"AST Dataflow (CONFIRMED TAINT, confidence={self.taint_analysis.confidence:.2f}): {chain}"
+                    f"{flow_label} (CONFIRMED TAINT, confidence={self.taint_analysis.confidence:.2f}): {chain}"
                 )
             elif self.taint_analysis.is_literal_constant:
                 sections.append(
-                    f"AST Dataflow (BENIGN CONSTANT, confidence={self.taint_analysis.confidence:.2f}): {self.taint_analysis.explanation}"
+                    f"{flow_label} (BENIGN CONSTANT, confidence={self.taint_analysis.confidence:.2f}): {self.taint_analysis.explanation}"
                 )
             elif self.taint_analysis.sanitizer:
                 sections.append(
-                    f"AST Dataflow (SANITIZED, confidence={self.taint_analysis.confidence:.2f}): {self.taint_analysis.explanation}"
+                    f"{flow_label} (SANITIZED, confidence={self.taint_analysis.confidence:.2f}): {self.taint_analysis.explanation}"
                 )
 
-        return "\n".join(sections) if sections else "No special AST graph available."
+        return "\n".join(sections) if sections else "No special context graph available."
 
 
 def build_context_graph(

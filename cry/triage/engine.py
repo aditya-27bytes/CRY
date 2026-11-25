@@ -2,7 +2,7 @@
 
 import asyncio
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from cry.exclusions import (
     is_build_or_task_file,
@@ -294,7 +294,7 @@ def _generate_actionable_fix(f: Finding) -> str:
 
 
 def _generate_fallback_replacement_code(f: Finding) -> str | None:
-    """Generate exact, production-ready replacement code if none was provided."""
+    """Return verified fix if available, else an illustrative generic example snippet."""
     if f.suggested_fix:
         return f.suggested_fix
     ext = Path(f.file_path).suffix.lower() if f.file_path else ".py"
@@ -323,6 +323,44 @@ def _generate_fallback_replacement_code(f: Finding) -> str | None:
             else "import json\ndata = json.loads(user_input)"
         )
     return None
+
+
+def _resolve_fallback_replacement(
+    f: Finding,
+) -> tuple[str | None, Literal["verified", "example"] | None]:
+    """Return (replacement_code, replacement_kind) preserving verified vs example distinction."""
+    if f.fix_kind == "verified" and f.suggested_fix:
+        return f.suggested_fix, "verified"
+    code = _generate_fallback_replacement_code(f)
+    if code:
+        return code, "example"
+    return None, None
+
+
+def _build_fallback_triaged(
+    f: Finding,
+    target_dir: Path,
+    include_tests_and_docs: bool,
+    model_label: str,
+) -> TriagedFinding:
+    """Construct a fallback TriagedFinding with honest replacement classification."""
+    f_in_test = (not include_tests_and_docs) and _is_test_file(f.file_path, target_dir)
+    default_status = (
+        TriageStatus.WARNING
+        if f_in_test or f.severity != Severity.CRITICAL
+        else TriageStatus.CONFIRMED_BLOCKER
+    )
+    repl_code, repl_kind = _resolve_fallback_replacement(f)
+    return TriagedFinding(
+        finding=f,
+        status=default_status,
+        exploitability_reasoning=_generate_deep_heuristic_reasoning(f),
+        plain_english_explanation=f.description,
+        fix_recommendation=_generate_actionable_fix(f),
+        suggested_replacement_code=repl_code,
+        replacement_kind=repl_kind,
+        triaged_by_model=model_label,
+    )
 
 
 def extract_llm_triage_results(data: Any) -> list[dict[str, Any]]:
@@ -395,6 +433,7 @@ class TriageEngine:
             # High-entropy cryptographic secrets or API keys are deterministic.
             # Avoid sending sensitive credentials or tokens over cloud APIs.
             if f.category == Category.SECRET_EXPOSURE or f.tool == "cry-secrets":
+                repl_code, repl_kind = _resolve_fallback_replacement(f)
                 if in_test_file:
                     warnings.append(
                         TriagedFinding(
@@ -407,7 +446,8 @@ class TriageEngine:
                             ),
                             plain_english_explanation=f.description,
                             fix_recommendation=_generate_actionable_fix(f),
-                            suggested_replacement_code=_generate_fallback_replacement_code(f),
+                            suggested_replacement_code=repl_code,
+                            replacement_kind=repl_kind,
                             triaged_by_model="CRY Scope Intelligence Engine",
                         )
                     )
@@ -419,7 +459,8 @@ class TriageEngine:
                             exploitability_reasoning=_generate_deep_heuristic_reasoning(f),
                             plain_english_explanation=f.description,
                             fix_recommendation=_generate_actionable_fix(f),
-                            suggested_replacement_code=_generate_fallback_replacement_code(f),
+                            suggested_replacement_code=repl_code,
+                            replacement_kind=repl_kind,
                             triaged_by_model="CRY Deterministic Security Engine",
                         )
                     )
@@ -427,6 +468,7 @@ class TriageEngine:
 
             # SMART HYBRID ROUTING RULE 2: Obvious test/mock fixture findings
             if in_test_file:
+                repl_code, repl_kind = _resolve_fallback_replacement(f)
                 warnings.append(
                     TriagedFinding(
                         finding=f,
@@ -438,26 +480,32 @@ class TriageEngine:
                         ),
                         plain_english_explanation=f.description,
                         fix_recommendation=_generate_actionable_fix(f),
-                        suggested_replacement_code=_generate_fallback_replacement_code(f),
+                        suggested_replacement_code=repl_code,
+                        replacement_kind=repl_kind,
                         triaged_by_model="CRY Scope Intelligence Engine",
                     )
                 )
                 continue
 
-            # SMART HYBRID ROUTING RULE 3: AST Taint analysis proven benign constant literals
+            # SMART HYBRID ROUTING RULE 3: Dataflow analysis proven benign constant literals
             if cg.taint_analysis and cg.taint_analysis.is_literal_constant:
+                is_py = Path(f.file_path).suffix.lower() == ".py" if f.file_path else False
+                df_label = "Python AST Dataflow" if is_py else "Statement Pattern Dataflow"
+                engine_label = (
+                    "CRY Python AST Dataflow Engine" if is_py else "CRY Statement Dataflow Engine"
+                )
                 likely_false_positives.append(
                     TriagedFinding(
                         finding=f,
                         status=TriageStatus.LIKELY_FALSE_POSITIVE,
                         exploitability_reasoning=(
-                            f"AST Dataflow Proof ({f.title}): Parameter or argument is verified as a constant literal. "
+                            f"{df_label} Proof ({f.title}): Parameter or argument appears as a constant literal. "
                             "No attacker-controlled untrusted input reaches the execution sink."
                         ),
                         plain_english_explanation=f.description,
-                        fix_recommendation="No fix required; constant string literal verified by AST parser.",
+                        fix_recommendation=f"No fix required; constant string literal detected by {df_label.lower()}.",
                         suggested_replacement_code=None,
-                        triaged_by_model="CRY AST Dataflow Engine",
+                        triaged_by_model=engine_label,
                     )
                 )
                 continue
@@ -468,6 +516,7 @@ class TriageEngine:
                 and f.severity == Severity.MEDIUM
                 and "Operator Injection" in f.title
             ):
+                repl_code, repl_kind = _resolve_fallback_replacement(f)
                 warnings.append(
                     TriagedFinding(
                         finding=f,
@@ -479,7 +528,8 @@ class TriageEngine:
                         ),
                         plain_english_explanation=f.description,
                         fix_recommendation=_generate_actionable_fix(f),
-                        suggested_replacement_code=_generate_fallback_replacement_code(f),
+                        suggested_replacement_code=repl_code,
+                        replacement_kind=repl_kind,
                         triaged_by_model="CRY Deterministic Security Engine",
                     )
                 )
@@ -537,6 +587,15 @@ class TriageEngine:
                         except ValueError:
                             status = TriageStatus.NEEDS_MANUAL_REVIEW
 
+                        llm_repl = item.get("suggested_replacement_code")
+                        if llm_repl:
+                            ai_or_fallback_code: str | None = str(llm_repl)
+                            ai_or_fallback_kind: Literal["verified", "ai", "example"] | None = "ai"
+                        else:
+                            ai_or_fallback_code, ai_or_fallback_kind = (
+                                _resolve_fallback_replacement(finding)
+                            )
+
                         triaged = TriagedFinding(
                             finding=finding,
                             status=status,
@@ -547,8 +606,8 @@ class TriageEngine:
                             ),
                             fix_recommendation=item.get("fix_recommendation")
                             or _generate_actionable_fix(finding),
-                            suggested_replacement_code=item.get("suggested_replacement_code")
-                            or _generate_fallback_replacement_code(finding),
+                            suggested_replacement_code=ai_or_fallback_code,
+                            replacement_kind=ai_or_fallback_kind,
                             triaged_by_model=self.client.model,
                         )
 
@@ -572,24 +631,10 @@ class TriageEngine:
                     # Fallback for any items in batch missed by LLM
                     for f, _ in batch:
                         if f.id not in batch_triaged_ids:
-                            f_in_test = (not include_tests_and_docs) and _is_test_file(
-                                f.file_path, target_dir
+                            fallback_triaged = _build_fallback_triaged(
+                                f, target_dir, include_tests_and_docs, "CRY Heuristic Fallback"
                             )
-                            default_status = (
-                                TriageStatus.WARNING
-                                if f_in_test or f.severity != Severity.CRITICAL
-                                else TriageStatus.CONFIRMED_BLOCKER
-                            )
-                            fallback_triaged = TriagedFinding(
-                                finding=f,
-                                status=default_status,
-                                exploitability_reasoning=_generate_deep_heuristic_reasoning(f),
-                                plain_english_explanation=f.description,
-                                fix_recommendation=_generate_actionable_fix(f),
-                                suggested_replacement_code=_generate_fallback_replacement_code(f),
-                                triaged_by_model="CRY Heuristic Fallback",
-                            )
-                            if default_status == TriageStatus.CONFIRMED_BLOCKER:
+                            if fallback_triaged.status == TriageStatus.CONFIRMED_BLOCKER:
                                 blockers.append(fallback_triaged)
                             else:
                                 warnings.append(fallback_triaged)
@@ -597,24 +642,13 @@ class TriageEngine:
                 except PrivacyGuardBlockedError as e:
                     llm_errors.append(f"Privacy Guard active: {e}")
                     for f, _ in batch:
-                        f_in_test = (not include_tests_and_docs) and _is_test_file(
-                            f.file_path, target_dir
+                        fallback_triaged = _build_fallback_triaged(
+                            f,
+                            target_dir,
+                            include_tests_and_docs,
+                            "CRY Privacy Guard (Offline Fallback)",
                         )
-                        default_status = (
-                            TriageStatus.WARNING
-                            if f_in_test or f.severity != Severity.CRITICAL
-                            else TriageStatus.CONFIRMED_BLOCKER
-                        )
-                        fallback_triaged = TriagedFinding(
-                            finding=f,
-                            status=default_status,
-                            exploitability_reasoning=_generate_deep_heuristic_reasoning(f),
-                            plain_english_explanation=f.description,
-                            fix_recommendation=_generate_actionable_fix(f),
-                            suggested_replacement_code=_generate_fallback_replacement_code(f),
-                            triaged_by_model="CRY Privacy Guard (Offline Fallback)",
-                        )
-                        if default_status == TriageStatus.CONFIRMED_BLOCKER:
+                        if fallback_triaged.status == TriageStatus.CONFIRMED_BLOCKER:
                             blockers.append(fallback_triaged)
                         else:
                             warnings.append(fallback_triaged)
@@ -622,24 +656,10 @@ class TriageEngine:
                 except LLMClientError as e:
                     llm_errors.append(str(e))
                     for f, _ in batch:
-                        f_in_test = (not include_tests_and_docs) and _is_test_file(
-                            f.file_path, target_dir
+                        fallback_triaged = _build_fallback_triaged(
+                            f, target_dir, include_tests_and_docs, "CRY Heuristic Fallback"
                         )
-                        default_status = (
-                            TriageStatus.WARNING
-                            if f_in_test or f.severity != Severity.CRITICAL
-                            else TriageStatus.CONFIRMED_BLOCKER
-                        )
-                        fallback_triaged = TriagedFinding(
-                            finding=f,
-                            status=default_status,
-                            exploitability_reasoning=_generate_deep_heuristic_reasoning(f),
-                            plain_english_explanation=f.description,
-                            fix_recommendation=_generate_actionable_fix(f),
-                            suggested_replacement_code=_generate_fallback_replacement_code(f),
-                            triaged_by_model="CRY Heuristic Fallback",
-                        )
-                        if default_status == TriageStatus.CONFIRMED_BLOCKER:
+                        if fallback_triaged.status == TriageStatus.CONFIRMED_BLOCKER:
                             blockers.append(fallback_triaged)
                         else:
                             warnings.append(fallback_triaged)
@@ -647,22 +667,10 @@ class TriageEngine:
         elif llm_findings_with_context and not self.client.is_configured:
             # Client not configured: triage remaining candidates with heuristic
             for f, _ in llm_findings_with_context:
-                f_in_test = (not include_tests_and_docs) and _is_test_file(f.file_path, target_dir)
-                default_status = (
-                    TriageStatus.WARNING
-                    if f_in_test or f.severity != Severity.CRITICAL
-                    else TriageStatus.CONFIRMED_BLOCKER
+                fallback_triaged = _build_fallback_triaged(
+                    f, target_dir, include_tests_and_docs, "CRY Heuristic Engine"
                 )
-                fallback_triaged = TriagedFinding(
-                    finding=f,
-                    status=default_status,
-                    exploitability_reasoning=_generate_deep_heuristic_reasoning(f),
-                    plain_english_explanation=f.description,
-                    fix_recommendation=_generate_actionable_fix(f),
-                    suggested_replacement_code=_generate_fallback_replacement_code(f),
-                    triaged_by_model="CRY Heuristic Engine",
-                )
-                if default_status == TriageStatus.CONFIRMED_BLOCKER:
+                if fallback_triaged.status == TriageStatus.CONFIRMED_BLOCKER:
                     blockers.append(fallback_triaged)
                 else:
                     warnings.append(fallback_triaged)
@@ -764,8 +772,10 @@ class TriageEngine:
 
             if getattr(f, "confidence", 1.0) < 0.3:
                 status = TriageStatus.LIKELY_FALSE_POSITIVE
+                is_py = Path(f.file_path).suffix.lower() == ".py" if f.file_path else False
+                df_prefix = "Python AST Taint Analysis" if is_py else "Statement Taint Analysis"
                 reasoning = (
-                    f"AST Taint Analysis ({f.title}): Parameter or argument is verified as a constant literal or sanitized upstream. "
+                    f"{df_prefix} ({f.title}): Parameter or argument appears to be a constant literal or sanitized upstream. "
                     "No attacker-controlled untrusted input reaches the execution sink."
                 )
             elif in_test_file:
@@ -785,13 +795,15 @@ class TriageEngine:
                 status = TriageStatus.NEEDS_MANUAL_REVIEW
                 reasoning = _generate_deep_heuristic_reasoning(f)
 
+            repl_code, repl_kind = _resolve_fallback_replacement(f)
             triaged = TriagedFinding(
                 finding=f,
                 status=status,
                 exploitability_reasoning=reasoning,
                 plain_english_explanation=f.description,
                 fix_recommendation=_generate_actionable_fix(f),
-                suggested_replacement_code=_generate_fallback_replacement_code(f),
+                suggested_replacement_code=repl_code,
+                replacement_kind=repl_kind,
             )
 
             if status == TriageStatus.CONFIRMED_BLOCKER:

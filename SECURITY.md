@@ -6,8 +6,8 @@ Only the latest active minor release receives security fixes and vulnerability u
 
 | Version | Supported          |
 | :------ | :----------------- |
-| 0.4.x   | :white_check_mark: |
-| < 0.4.0 | :x:                |
+| 0.5.x   | :white_check_mark: |
+| < 0.5.0 | :x:                |
 
 ## Reporting a Vulnerability
 

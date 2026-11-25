@@ -7,7 +7,7 @@
 ## 🎯 Architecture & Philosophy
 
 CRY is built with a **Scanner-First, Model-Agnostic** architecture:
-1. **The Core Engine is Deterministic & Local**: SAST pattern scanning, AST taint tracking, network probes, and declarative TOML rules require zero tokens, zero network requests, and zero model dependencies.
+1. **The Core Engine is Deterministic & Local**: SAST pattern scanning, Python AST taint tracking, JS/TS statement-level taint pattern analysis, network probes, and declarative TOML rules require zero tokens, zero network requests, and zero model dependencies.
 2. **AI Triage is an Optional Advisory Layer**: You bring your own model (BYOM). CRY connects to any standard OpenAI-compatible API endpoint (`/chat/completions`) and does not hardcode required models.
 3. **Privacy Guard**: If your primary endpoint points to a local address (`localhost`, `127.0.0.1`, `::1`, or private RFC-1918 subnets), CRY's built-in Privacy Guard blocks automatic failover to cloud providers, even if failover is enabled.
 
@@ -19,7 +19,7 @@ When choosing an AI model for triage, consider these general trade-offs:
 
 ### 1. Privacy & Data Confidentiality
 * **Local Offline Models (Ollama, vLLM, LM Studio, LocalAI)**:
-  * **Pros**: 100% private. Source code and findings never leave your machine or private network. Works completely offline.
+  * **Pros**: Strict local execution. Source code and findings stay on your machine or private network without remote API calls. Works offline.
   * **Cons**: Requires local compute (sufficient GPU VRAM or system RAM). Slower on low-spec hardware.
 * **Cloud API Providers (Groq, OpenRouter, OpenAI, etc.)**:
   * **Pros**: No local hardware requirements; fast cloud inference.

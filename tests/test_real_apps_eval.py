@@ -6,6 +6,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from cry import __version__
 from evals.real_apps.runner import (
     MANIFEST_PATH,
     evaluate_real_app,
@@ -18,7 +19,7 @@ def test_manifest_schema_and_validity() -> None:
     """Ensure manifest.json is well-formed with regression snapshots and independent ground truth."""
     manifest = load_real_apps_manifest(MANIFEST_PATH)
     assert manifest["benchmark_suite"] == "real_apps"
-    assert manifest["version"] == "0.5.0"
+    assert manifest["version"] == __version__
     assert len(manifest["targets"]) >= 1
 
     nodegoat = next(t for t in manifest["targets"] if t["name"] == "OWASP NodeGoat")

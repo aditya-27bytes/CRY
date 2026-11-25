@@ -63,7 +63,12 @@ def export_markdown_report(report: VerdictReport, output_path: Path) -> Path:
             lines.append(f"**Remediation:** {item.fix_recommendation}")
             lines.append("")
             if item.suggested_replacement_code:
-                lines.append("**Recommended Fix:**")
+                heading = (
+                    "**Example (not applicable as-is):**"
+                    if item.replacement_kind == "example"
+                    else "**Recommended Fix:**"
+                )
+                lines.append(heading)
                 lines.append(f"```\n{item.suggested_replacement_code}\n```")
                 lines.append("")
 
@@ -81,6 +86,12 @@ def export_markdown_report(report: VerdictReport, output_path: Path) -> Path:
                 lines.append(f"- **Risk & Impact**: {item.exploitability_reasoning}")
             lines.append(f"- **Fix**: {item.fix_recommendation}")
             if item.suggested_replacement_code:
+                w_label = (
+                    "**Example (not applicable as-is):**"
+                    if item.replacement_kind == "example"
+                    else "**Recommended Fix:**"
+                )
+                lines.append(w_label)
                 lines.append(f"```\n{item.suggested_replacement_code}\n```")
             lines.append("")
 

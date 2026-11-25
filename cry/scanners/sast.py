@@ -26,6 +26,7 @@ from cry.exclusions import (
     should_skip_path,
 )
 from cry.models import Category, Finding, Severity
+from cry.remediation import FixKind, derive_verified_fix
 from cry.scanners.base import BaseScanner
 from cry.scanners.taint import analyze_taint_in_javascript, analyze_taint_in_python
 
@@ -809,12 +810,19 @@ def scan_file(
                     t_src = taint.source
                     t_sink = taint.sink
                     if taint.explanation and taint.is_tainted:
-                        description += f" [AST Dataflow: {taint.explanation}]"
+                        flow_tag = (
+                            "Python AST Dataflow" if extension == ".py" else "Statement Dataflow"
+                        )
+                        description += f" [{flow_tag}: {taint.explanation}]"
 
                 if rule.rule_id == "CRY-NOSQL-002":
                     confidence = 0.40
 
                 rule_fix_hint, rule_suggested_fix = rule.get_fix(extension)
+                verified_patch = derive_verified_fix(rule.rule_id, line, extension)
+                effective_fix = verified_patch if verified_patch is not None else rule_suggested_fix
+                effective_kind: FixKind = "verified" if verified_patch is not None else "example"
+
                 finding = Finding(
                     id=f"sast-{uuid.uuid4().hex[:12]}",
                     tool="cry-sast",
@@ -829,7 +837,8 @@ def scan_file(
                     code_snippet=stripped[:200],
                     cwe_id=rule.cwe_id,
                     fix_hint=rule_fix_hint,
-                    suggested_fix=rule_suggested_fix,
+                    suggested_fix=effective_fix,
+                    fix_kind=effective_kind,
                     raw_evidence=f"Rule: {rule.rule_id} | Fix: {rule_fix_hint}",
                     confidence=confidence,
                     taint_source=t_src,
@@ -850,6 +859,9 @@ def scan_file(
                         ext_rule.fix_hint,
                         (ext_rule.suggested_fix or ""),
                     )
+                    ext_verified = derive_verified_fix(ext_rule.rule_id, line, extension)
+                    ext_fix = ext_verified if ext_verified is not None else rule_suggested_fix
+                    ext_kind: FixKind = "verified" if ext_verified is not None else "example"
                     findings.append(
                         Finding(
                             id=f"sast-{uuid.uuid4().hex[:12]}",
@@ -865,7 +877,8 @@ def scan_file(
                             code_snippet=stripped[:200],
                             cwe_id=ext_rule.cwe_id,
                             fix_hint=rule_fix_hint,
-                            suggested_fix=rule_suggested_fix,
+                            suggested_fix=ext_fix,
+                            fix_kind=ext_kind,
                             raw_evidence=f"External Rule: {ext_rule.rule_id} | Fix: {rule_fix_hint}",
                             confidence=ext_rule.confidence,
                         )
