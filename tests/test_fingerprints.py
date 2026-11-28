@@ -318,3 +318,40 @@ def test_fingerprint_exposed_in_model_and_json_export() -> None:
     finally:
         if tmp_path.exists():
             tmp_path.unlink()
+
+
+def test_existing_single_line_sast_fingerprints_remain_stable() -> None:
+    """Adding Python logical-line scanning must keep existing single-line SAST fingerprints unchanged."""
+    from cry.fingerprints import compute_finding_fingerprint
+    from cry.scanners.sast import scan_file
+
+    fixtures_dir = Path(__file__).parent / "fixtures"
+    target = fixtures_dir / "vulnerable_app.py"
+
+    findings = scan_file(target, fixtures_dir, include_tests_and_docs=True)
+    assign_fingerprints(findings, base_dir=fixtures_dir)
+
+    by_rule_line = {(f.rule_id, f.line_start): f for f in findings}
+    expected_single_lines = [
+        ("CRY-SQLI-002", 36, 'query = f"SELECT * FROM users WHERE id = {user_id}"'),
+        ("CRY-CMDI-001", 42, 'os.system("ping " + user_input)'),
+        ("CRY-CMDI-001", 46, "subprocess.run(cmd, shell=True)"),
+        ("CRY-EVAL-001", 51, "result = eval(data)"),
+        ("CRY-DESER-001", 57, "return pickle.loads(raw_bytes)"),
+        ("CRY-DEBUG-001", 61, "app.debug = True"),
+        ("CRY-SSL-001", 68, "response = requests.get(url, verify=False)"),
+        ("CRY-CSRF-001", 71, "WTF_CSRF_ENABLED = False"),
+    ]
+
+    for rule_id, exp_line, exp_snippet in expected_single_lines:
+        finding = by_rule_line[(rule_id, exp_line)]
+        assert finding.line_start == exp_line
+        assert finding.line_end == exp_line
+        assert finding.code_snippet == exp_snippet
+        expected_fp = compute_finding_fingerprint(
+            rule_id=rule_id,
+            file_path="vulnerable_app.py",
+            code_snippet=exp_snippet,
+            occurrence=finding.occurrence,
+        )
+        assert finding.fingerprint == expected_fp

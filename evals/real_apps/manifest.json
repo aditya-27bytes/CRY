@@ -1,6 +1,6 @@
 {
   "benchmark_suite": "real_apps",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Independent ground-truth real-application benchmark targets and regression snapshots pinned to immutable commit hashes.",
   "targets": [
     {

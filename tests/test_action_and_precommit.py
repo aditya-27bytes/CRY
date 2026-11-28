@@ -105,3 +105,34 @@ def test_workflows_pin_shas_and_least_privilege_permissions() -> None:
             assert sha_uses_re.search(line), (
                 f"Unpinned action reference in {wf.name} (expected 40-char commit SHA): {line}"
             )
+
+
+def test_build_binaries_workflow_pins_deps_pyinstaller_and_checksums() -> None:
+    """build-binaries.yml must pin PyInstaller, install pinned deps, and upload SHA-256 checksums."""
+    req_path = Path("requirements-build.txt")
+    assert req_path.is_file(), "requirements-build.txt lockfile must exist at repository root"
+
+    req_lines = [
+        line.strip()
+        for line in req_path.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    assert req_lines, "requirements-build.txt must list pinned packages"
+    for line in req_lines:
+        pkg_part = line.split(";", 1)[0].strip()
+        assert "==" in pkg_part, f"Unpinned entry in requirements-build.txt: {line}"
+
+    joined_reqs = "\n".join(req_lines).lower()
+    for core_pkg in ("pydantic==", "typer==", "rich==", "httpx==", "python-dotenv=="):
+        assert core_pkg in joined_reqs, f"Missing {core_pkg} in requirements-build.txt"
+
+    wf_text = Path(".github/workflows/build-binaries.yml").read_text(encoding="utf-8")
+    assert "permissions:\n  contents: read" in wf_text
+    assert "contents: write" not in wf_text
+    assert "pyinstaller==6.22.3" in wf_text
+    assert "pip install pyinstaller\n" not in wf_text
+    assert "pip install .\n" not in wf_text
+    assert "-r requirements-build.txt" in wf_text
+    assert "--no-deps ." in wf_text
+    assert "${{ matrix.artifact_name }}.sha256" in wf_text
+    assert "dist/${{ matrix.artifact_name }}.sha256" in wf_text

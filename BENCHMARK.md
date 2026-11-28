@@ -9,8 +9,8 @@
 Independent ground-truth benchmark and regression snapshot evaluated against the codebase of **OWASP NodeGoat** (pinned commit `c5cb68a7084e4ae7dcc60e6a98768720a81841e8`), tracked in `evals/real_apps/manifest.json` and verifiable via `cry eval --real-apps`.
 
 ### Execution Details
-- **CRY Version**: `0.5.1`
-- **Execution Date**: `2026-11-25`
+- **CRY Version**: `0.5.2`
+- **Execution Date**: `2026-11-28`
 - **Target Repository**: `https://github.com/OWASP/NodeGoat.git`
 - **Target Commit**: `c5cb68a7084e4ae7dcc60e6a98768720a81841e8`
 - **Scan Command**: `cry eval --real-apps` (or `cry scan targets/nodegoat --no-ai`)

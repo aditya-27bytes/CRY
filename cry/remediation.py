@@ -13,6 +13,8 @@ import json
 import re
 import shutil
 import subprocess
+import textwrap
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
@@ -108,9 +110,39 @@ def _parse_single_python_statement(code: str) -> ast.stmt | None:
     return tree.body[0]
 
 
+_UNSAFE_YAML_LOADER_NAMES: frozenset[str] = frozenset(
+    {"Loader", "UnsafeLoader", "FullLoader", "CLoader", "CFullLoader"}
+)
+
+
+def _is_named_unsafe_yaml_loader(expr: ast.AST) -> bool:
+    """Return True strictly for explicit PyYAML unsafe loader names/attributes."""
+    if isinstance(expr, ast.Name):
+        return expr.id in _UNSAFE_YAML_LOADER_NAMES
+    return (
+        isinstance(expr, ast.Attribute)
+        and isinstance(expr.value, ast.Name)
+        and expr.value.id == "yaml"
+        and expr.attr in _UNSAFE_YAML_LOADER_NAMES
+    )
+
+
+def _has_outer_call_parent(root: ast.AST, target: ast.AST) -> bool:
+    """Return True if `target` appears inside an enclosing `ast.Call`."""
+
+    def _walk(node: ast.AST, in_call: bool) -> bool:
+        if node is target:
+            return in_call
+        next_in_call = in_call or isinstance(node, ast.Call)
+        return any(_walk(child, next_in_call) for child in ast.iter_child_nodes(node))
+
+    return _walk(root, False)
+
+
 def _derive_python_yaml_safe_load(code: str) -> str | None:
-    """Derive `yaml.safe_load(<arg>)` preserving LHS and exact argument expression."""
-    stmt = _parse_single_python_statement(code)
+    """Derive `yaml.safe_load(<arg>)` preserving LHS and exact single data argument."""
+    stripped = textwrap.dedent(code).strip()
+    stmt = _parse_single_python_statement(stripped)
     if stmt is None:
         return None
 
@@ -124,32 +156,46 @@ def _derive_python_yaml_safe_load(code: str) -> str | None:
             and node.func.attr == "load"
         ):
             if target_call is not None:
-                return None  # Multiple calls on one line: refuse ambiguous rewrite
+                return None  # Multiple calls in statement: refuse ambiguous rewrite
             target_call = node
 
     if target_call is None or len(target_call.args) < 1:
         return None
 
-    # Allow 1 arg or 1 arg + Loader=yaml.(Unsafe|C|)Loader
-    if len(target_call.args) > 2:
+    if _has_outer_call_parent(stmt, target_call):
         return None
-    if len(target_call.args) == 2:
-        loader_seg = ast.get_source_segment(code.strip(), target_call.args[1]) or ""
-        if "Loader" not in loader_seg:
-            return None
-    for kw in target_call.keywords:
-        if kw.arg != "Loader":
+
+    if any(isinstance(a, ast.Starred) for a in target_call.args):
+        return None
+    if any(kw.arg is None for kw in target_call.keywords):
+        return None
+
+    # Allow strictly: yaml.load(data), yaml.load(data, <UnsafeLoader>),
+    # or yaml.load(data, Loader=<UnsafeLoader>) — never extra args or unknown loaders.
+    if len(target_call.args) > 2 or len(target_call.keywords) > 1:
+        return None
+    if len(target_call.args) == 2 and target_call.keywords:
+        return None
+
+    if len(target_call.args) == 2 and not _is_named_unsafe_yaml_loader(target_call.args[1]):
+        return None
+    if len(target_call.keywords) == 1:
+        kw = target_call.keywords[0]
+        if kw.arg != "Loader" or not _is_named_unsafe_yaml_loader(kw.value):
             return None
 
-    stripped = code.strip()
-    arg0_src = ast.get_source_segment(stripped, target_call.args[0])
+    arg0 = target_call.args[0]
+    if any(isinstance(sub, ast.Call) for sub in ast.walk(arg0)):
+        return None
+
+    arg0_src = ast.get_source_segment(stripped, arg0)
     call_src = ast.get_source_segment(stripped, target_call)
-    if not arg0_src or not call_src or call_src not in stripped:
+    if not arg0_src or "\n" in arg0_src or not call_src or call_src not in stripped:
         return None
 
     new_call = f"yaml.safe_load({arg0_src})"
     rewritten = stripped.replace(call_src, new_call, 1)
-    # Verify rewritten line parses cleanly
+    # Verify rewritten statement parses cleanly
     if _parse_single_python_statement(rewritten) is None:
         return None
     return rewritten
@@ -226,6 +272,226 @@ def _derive_python_assign_bool_flip(
     return rewritten
 
 
+@dataclass(frozen=True)
+class FixShapeExample:
+    """Documented code shape and test sample paired with a deterministic fix builder."""
+
+    shape: str
+    sample_code: str
+    sample_extension: str
+
+
+@dataclass(frozen=True)
+class VerifiedFixSpec:
+    """Authoritative registry entry linking rule IDs, languages, documented shapes, and handler."""
+
+    rule_id: str
+    extensions: tuple[str, ...]
+    summary: str
+    shapes: tuple[FixShapeExample, ...]
+    handler: Callable[[str], str | None]
+
+
+def _fix_python_yaml_load(code_part: str) -> str | None:
+    if not re.search(r"\byaml\s*\.\s*load\b", code_part):
+        return None
+    return _derive_python_yaml_safe_load(code_part)
+
+
+def _fix_python_ssl_verify(code_part: str) -> str | None:
+    return _derive_python_keyword_bool_flip(code_part, "verify", False, True)
+
+
+def _fix_python_debug_mode(code_part: str) -> str | None:
+    rewritten = _derive_python_assign_bool_flip(code_part, {"DEBUG", "debug"}, True, False)
+    if rewritten is not None:
+        return rewritten
+    return _derive_python_keyword_bool_flip(code_part, "debug", True, False)
+
+
+def _fix_python_csrf_enabled(code_part: str) -> str | None:
+    return _derive_python_assign_bool_flip(
+        code_part, {"WTF_CSRF_ENABLED", "csrf_enabled", "enable_csrf"}, False, True
+    )
+
+
+def _fix_python_jwt_verify_signature(code_part: str) -> str | None:
+    m_vs = re.search(r"""(['"]verify_signature['"]\s*:\s*)False\b""", code_part)
+    if not m_vs or _parse_single_python_statement(code_part) is None:
+        return None
+    candidate = code_part[: m_vs.start()] + m_vs.group(1) + "True" + code_part[m_vs.end() :]
+    if _parse_single_python_statement(candidate) is None:
+        return None
+    return candidate
+
+
+def _fix_js_reject_unauthorized(raw_stripped: str) -> str | None:
+    matches = list(re.finditer(r"(\brejectUnauthorized\s*:\s*)false\b", raw_stripped))
+    if len(matches) != 1:
+        return None
+    m = matches[0]
+    return raw_stripped[: m.start()] + m.group(1) + "true" + raw_stripped[m.end() :]
+
+
+def _fix_js_jwt_ignore_expiration(raw_stripped: str) -> str | None:
+    matches = list(re.finditer(r"(\bignoreExpiration\s*:\s*)true\b", raw_stripped))
+    if len(matches) != 1:
+        return None
+    m = matches[0]
+    return raw_stripped[: m.start()] + m.group(1) + "false" + raw_stripped[m.end() :]
+
+
+_YAML_SHAPES: tuple[FixShapeExample, ...] = (
+    FixShapeExample(
+        shape="yaml.load(data) -> yaml.safe_load(data)",
+        sample_code="data = yaml.load(f)",
+        sample_extension=".py",
+    ),
+    FixShapeExample(
+        shape="yaml.load(data, <Loader|UnsafeLoader|FullLoader|CLoader|CFullLoader>) -> yaml.safe_load(data)",
+        sample_code="data = yaml.load(f, yaml.FullLoader)",
+        sample_extension=".py",
+    ),
+    FixShapeExample(
+        shape="yaml.load(data, Loader=<Loader|UnsafeLoader|FullLoader|CLoader|CFullLoader>) -> yaml.safe_load(data)",
+        sample_code="data = yaml.load(f, Loader=yaml.Loader)",
+        sample_extension=".py",
+    ),
+    FixShapeExample(
+        shape="Multi-line yaml.load(...) with 1 data argument and optional unsafe loader -> yaml.safe_load(data)",
+        sample_code="data = yaml.load(\n    f,\n    yaml.FullLoader,\n)",
+        sample_extension=".py",
+    ),
+)
+
+_JS_EXTS: tuple[str, ...] = (".js", ".ts", ".jsx", ".tsx", ".mjs", ".cjs")
+
+# Single source of truth used by BOTH `derive_verified_fix` and `cry fix --list-supported`.
+VERIFIED_FIX_SPECS: tuple[VerifiedFixSpec, ...] = (
+    VerifiedFixSpec(
+        rule_id="CRY-DESER-001",
+        extensions=(".py",),
+        summary="Replace unsafe yaml.load(...) with yaml.safe_load(data)",
+        shapes=_YAML_SHAPES,
+        handler=_fix_python_yaml_load,
+    ),
+    VerifiedFixSpec(
+        rule_id="sast-insecure-deserialization-yaml",
+        extensions=(".py",),
+        summary="Replace unsafe yaml.load(...) with yaml.safe_load(data)",
+        shapes=_YAML_SHAPES,
+        handler=_fix_python_yaml_load,
+    ),
+    VerifiedFixSpec(
+        rule_id="CRY-SSL-001",
+        extensions=(".py",),
+        summary="Enable TLS certificate verification (verify=False -> verify=True)",
+        shapes=(
+            FixShapeExample(
+                shape="call(..., verify=False) -> call(..., verify=True) (single unambiguous keyword)",
+                sample_code="response = requests.get(url, verify=False)",
+                sample_extension=".py",
+            ),
+        ),
+        handler=_fix_python_ssl_verify,
+    ),
+    VerifiedFixSpec(
+        rule_id="CRY-SSL-001",
+        extensions=_JS_EXTS,
+        summary="Enable TLS certificate verification (rejectUnauthorized: false -> true)",
+        shapes=(
+            FixShapeExample(
+                shape="{ ..., rejectUnauthorized: false, ... } -> rejectUnauthorized: true",
+                sample_code="const opts = { rejectUnauthorized: false };",
+                sample_extension=".js",
+            ),
+        ),
+        handler=_fix_js_reject_unauthorized,
+    ),
+    VerifiedFixSpec(
+        rule_id="CRY-DEBUG-001",
+        extensions=(".py",),
+        summary="Disable debug mode in assignment or app.run call",
+        shapes=(
+            FixShapeExample(
+                shape="DEBUG = True / app.debug = True -> False",
+                sample_code="app.debug = True",
+                sample_extension=".py",
+            ),
+            FixShapeExample(
+                shape="app.run(..., debug=True) -> app.run(..., debug=False)",
+                sample_code="app.run(debug=True)",
+                sample_extension=".py",
+            ),
+        ),
+        handler=_fix_python_debug_mode,
+    ),
+    VerifiedFixSpec(
+        rule_id="CRY-CSRF-001",
+        extensions=(".py",),
+        summary="Re-enable CSRF configuration flag (False -> True)",
+        shapes=(
+            FixShapeExample(
+                shape="WTF_CSRF_ENABLED = False / csrf_enabled = False / enable_csrf = False -> True",
+                sample_code="WTF_CSRF_ENABLED = False",
+                sample_extension=".py",
+            ),
+        ),
+        handler=_fix_python_csrf_enabled,
+    ),
+    VerifiedFixSpec(
+        rule_id="sast-jwt-verification-disabled",
+        extensions=(".py",),
+        summary="Re-enable JWT signature verification ('verify_signature': False -> True)",
+        shapes=(
+            FixShapeExample(
+                shape='{"verify_signature": False} / options={"verify_signature": False} -> True',
+                sample_code='options = {"verify_signature": False}',
+                sample_extension=".py",
+            ),
+        ),
+        handler=_fix_python_jwt_verify_signature,
+    ),
+    VerifiedFixSpec(
+        rule_id="sast-jwt-verification-disabled",
+        extensions=_JS_EXTS,
+        summary="Re-enable JWT expiration validation (ignoreExpiration: true -> false)",
+        shapes=(
+            FixShapeExample(
+                shape="{ ..., ignoreExpiration: true, ... } -> ignoreExpiration: false",
+                sample_code="const opts = { ignoreExpiration: true };",
+                sample_extension=".js",
+            ),
+        ),
+        handler=_fix_js_jwt_ignore_expiration,
+    ),
+)
+
+
+def get_supported_verified_fix_specs() -> tuple[VerifiedFixSpec, ...]:
+    """Return the authoritative list of verified fix specs used by `cry fix`."""
+    return VERIFIED_FIX_SPECS
+
+
+def format_supported_verified_fixes() -> str:
+    """Format `cry fix --list-supported` output directly from `VERIFIED_FIX_SPECS`."""
+    lines: list[str] = [
+        "Supported deterministic verified fixes in `cry fix`:",
+        "(Findings without a verified fix are displayed as `Example (not applicable as-is)` and are never written to disk.)",
+        "",
+    ]
+    for spec in VERIFIED_FIX_SPECS:
+        exts = ", ".join(spec.extensions)
+        lines.append(f"- {spec.rule_id} [{exts}]: {spec.summary}")
+        for shape in spec.shapes:
+            lines.append(f"    * {shape.shape}")
+    lines.append("")
+    lines.append(
+        "Refused automatically: calls with extra arguments, nested calls, unknown loader variables, bare `from yaml import load` calls, and rules not listed above."
+    )
+    return "\n".join(lines)
+
+
 def derive_verified_fix(
     rule_id: str,
     line_text: str,
@@ -238,62 +504,33 @@ def derive_verified_fix(
     so `cry fix` displays the generic hint/example as 'Example (not applicable as-is)'.
     """
     ext = extension.lower()
-    raw_stripped = line_text.strip()
+    raw_stripped = textwrap.dedent(line_text).strip()
     if not raw_stripped:
         return None
 
     if ext == ".py":
-        code_part, trailing_comment = _split_trailing_py_comment(raw_stripped)
-        rewritten: str | None = None
+        if "\n" in raw_stripped:
+            code_part, trailing_comment = raw_stripped, ""
+        else:
+            code_part, trailing_comment = _split_trailing_py_comment(raw_stripped)
 
-        if rule_id in ("CRY-DESER-001", "sast-insecure-deserialization-yaml"):
-            if "yaml.load" in code_part:
-                rewritten = _derive_python_yaml_safe_load(code_part)
-
-        elif rule_id == "CRY-SSL-001":
-            rewritten = _derive_python_keyword_bool_flip(code_part, "verify", False, True)
-
-        elif rule_id == "CRY-DEBUG-001":
-            rewritten = _derive_python_assign_bool_flip(code_part, {"DEBUG", "debug"}, True, False)
-            if rewritten is None:
-                rewritten = _derive_python_keyword_bool_flip(code_part, "debug", True, False)
-
-        elif rule_id == "CRY-CSRF-001":
-            rewritten = _derive_python_assign_bool_flip(
-                code_part, {"WTF_CSRF_ENABLED", "csrf_enabled", "enable_csrf"}, False, True
-            )
-
-        elif rule_id == "sast-jwt-verification-disabled":
-            m_vs = re.search(r"""(['"]verify_signature['"]\s*:\s*)False\b""", code_part)
-            if m_vs and _parse_single_python_statement(code_part) is not None:
-                candidate = (
-                    code_part[: m_vs.start()] + m_vs.group(1) + "True" + code_part[m_vs.end() :]
-                )
-                if _parse_single_python_statement(candidate) is not None:
-                    rewritten = candidate
-
-        if rewritten is not None:
-            return f"{rewritten}{trailing_comment}"
+        for spec in VERIFIED_FIX_SPECS:
+            if spec.rule_id == rule_id and ext in spec.extensions:
+                rewritten = spec.handler(code_part)
+                if rewritten is not None:
+                    return f"{rewritten}{trailing_comment}"
         return None
 
-    if ext in {".js", ".ts", ".jsx", ".tsx", ".mjs", ".cjs"}:
+    if ext in _JS_EXTS:
         # Ignore comment lines
         if raw_stripped.startswith(("//", "/*", "*")):
             return None
 
-        if rule_id == "CRY-SSL-001":
-            # Only perform unambiguous property toggle `rejectUnauthorized: false` -> `true`
-            matches = list(re.finditer(r"(\brejectUnauthorized\s*:\s*)false\b", raw_stripped))
-            if len(matches) == 1:
-                m = matches[0]
-                return raw_stripped[: m.start()] + m.group(1) + "true" + raw_stripped[m.end() :]
-
-        elif rule_id == "sast-jwt-verification-disabled":
-            matches = list(re.finditer(r"(\bignoreExpiration\s*:\s*)true\b", raw_stripped))
-            if len(matches) == 1:
-                m = matches[0]
-                return raw_stripped[: m.start()] + m.group(1) + "false" + raw_stripped[m.end() :]
-
+        for spec in VERIFIED_FIX_SPECS:
+            if spec.rule_id == rule_id and ext in spec.extensions:
+                rewritten = spec.handler(raw_stripped)
+                if rewritten is not None:
+                    return rewritten
         return None
 
     return None

@@ -20,6 +20,7 @@ from cry.models import Finding, TriagedFinding, VerdictReport
 from cry.remediation import (
     check_js_required_imports,
     collect_matching_scanner_findings,
+    format_supported_verified_fixes,
     is_known_generic_example,
     prepare_and_validate_python_patch,
     validate_patched_file_syntax,
@@ -182,10 +183,15 @@ def run_fix(
     dry_run: bool = False,
     yes: bool = False,
     include_tests: bool = False,
+    list_supported: bool = False,
     console: Console | None = None,
 ) -> int:
     """Execute 'cry fix' with strict distinction between verified fixes and examples."""
     c = console or Console()
+    if list_supported:
+        c.print(format_supported_verified_fixes(), markup=False, highlight=False, soft_wrap=True)
+        return 0
+
     target_path = Path(target).resolve()
     project_root = target_path if target_path.is_dir() else target_path.parent
 
@@ -213,15 +219,19 @@ def run_fix(
 
     applied_count = 0
     skipped_count = 0
+    file_line_deltas: dict[Path, int] = {}
 
     for i, item in enumerate(candidates, 1):
         f = item.finding
         replacement = item.replacement
         rel_path = f.file_path or ""
         resolved_file = (project_root / rel_path).resolve()
+        prior_delta = file_line_deltas.get(resolved_file, 0)
+        eff_line_start = (f.line_start or 1) + prior_delta
+        eff_line_end = (f.line_end or f.line_start or 1) + prior_delta
 
         c.print(f"[bold]Finding {i}/{len(candidates)}: [red]{f.title}[/red] ({f.rule_id})[/bold]")
-        c.print(f"[dim]Target: {rel_path}:{f.line_start}[/dim]")
+        c.print(f"[dim]Target: {rel_path}:{eff_line_start}[/dim]")
 
         # Safety Check 1: Boundary check
         if not _is_within_root(resolved_file, project_root):
@@ -266,8 +276,8 @@ def run_fix(
             continue
 
         original_lines = original_content.splitlines(keepends=True)
-        start_idx = max(0, (f.line_start or 1) - 1)
-        end_idx = min(len(original_lines), f.line_end or f.line_start or 1)
+        start_idx = max(0, eff_line_start - 1)
+        end_idx = min(len(original_lines), eff_line_end)
 
         # Safety Check 2: Pre-application code line verification
         target_slice = "".join(original_lines[start_idx:end_idx])
@@ -276,7 +286,7 @@ def run_fix(
             norm_snippet = normalize_code_snippet(f.code_snippet)
             if norm_target != norm_snippet:
                 c.print(
-                    f"  [bold yellow]✖ Refused to apply fix:[/bold yellow] Code at {rel_path}:{f.line_start} "
+                    f"  [bold yellow]✖ Refused to apply fix:[/bold yellow] Code at {rel_path}:{eff_line_start} "
                     "has changed since the scan was performed. Skipping.\n"
                 )
                 skipped_count += 1
@@ -287,9 +297,13 @@ def run_fix(
         indent = orig_line[: len(orig_line) - len(orig_line.lstrip())]
 
         replacement_lines: list[str] = []
+        is_multiline_slice = (end_idx - start_idx) > 1
         for repl_line in replacement.splitlines():
-            if indent and not repl_line.startswith((" ", "\t")):
-                replacement_lines.append(f"{indent}{repl_line}\n")
+            if indent and (
+                (is_multiline_slice and item.kind == "verified")
+                or not repl_line.startswith((" ", "\t"))
+            ):
+                replacement_lines.append(f"{indent}{repl_line}\n" if repl_line else "\n")
             else:
                 replacement_lines.append(f"{repl_line}\n")
 
@@ -420,7 +434,7 @@ def run_fix(
             continue
 
         shift = len(added_imports)
-        patched_range_start = (f.line_start or 1) + shift
+        patched_range_start = eff_line_start + shift
         patched_range_end = patched_range_start + max(1, len(replacement_lines)) - 1
         orig_still_present = (f.fingerprint in after_fps) or any(
             af.rule_id == f.rule_id
@@ -439,8 +453,11 @@ def run_fix(
             )
 
         c.print(
-            f"  [bold green]✔ Successfully applied fix to {rel_path}:{f.line_start}[/bold green]\n",
+            f"  [bold green]✔ Successfully applied fix to {rel_path}:{eff_line_start}[/bold green]\n",
             soft_wrap=True,
+        )
+        file_line_deltas[resolved_file] = (
+            prior_delta + shift + len(replacement_lines) - (end_idx - start_idx)
         )
         applied_count += 1
 

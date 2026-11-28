@@ -544,6 +544,11 @@ def fix(
         "--include-tests",
         help="Include test and fixture files when applying automated fixes",
     ),
+    list_supported: bool = typer.Option(
+        False,
+        "--list-supported",
+        help="List rule IDs and code shapes supported by deterministic verified fixes and exit",
+    ),
 ) -> None:
     """Interactively preview unified diffs and remediate security flaws in code."""
     target_val = str(_unwrap_param(target, "."))
@@ -551,6 +556,7 @@ def fix(
     dry_run_val = bool(_unwrap_param(dry_run, False))
     yes_val = bool(_unwrap_param(yes, False))
     include_tests_val = bool(_unwrap_param(include_tests, False))
+    list_supported_val = bool(_unwrap_param(list_supported, False))
 
     exit_code = run_fix(
         target=target_val,
@@ -558,6 +564,7 @@ def fix(
         dry_run=dry_run_val,
         yes=yes_val,
         include_tests=include_tests_val,
+        list_supported=list_supported_val,
         console=console,
     )
     raise typer.Exit(code=exit_code)

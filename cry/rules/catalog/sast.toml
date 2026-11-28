@@ -31,10 +31,23 @@ category = "INJECTION"
 severity = "CRITICAL"
 cwe_id = "CWE-502"
 languages = [".py"]
-patterns = ['yaml\.load\s*\([^)]*Loader\s*=\s*(?:yaml\.)?(?:UnsafeLoader|CLoader|Loader)\b', 'yaml\.load\s*\(\s*[^,\)]+\s*\)']
-description = "Calling yaml.load() without yaml.SafeLoader can instantiate arbitrary Python objects and execute shell commands."
+patterns = [
+    'yaml\.load\s*\((?![^()]*\bC?SafeLoader\b)',
+    '(?<!\.)\bload\s*\((?![^()]*\bC?SafeLoader\b)',
+]
+description = "Calling yaml.load() without yaml.SafeLoader or CSafeLoader can instantiate arbitrary Python objects and execute shell commands."
 fix_hint = "Use yaml.safe_load() instead of yaml.load()."
 suggested_fix = "data = yaml.safe_load(yaml_string)"
+test_positive = [
+    "data = yaml.load(f)",
+    "data = yaml.load(f, yaml.FullLoader)",
+    "data = yaml.load(f, Loader=yaml.CFullLoader)",
+]
+test_negative = [
+    "data = yaml.safe_load(f)",
+    "data = yaml.load(f, yaml.SafeLoader)",
+    "data = yaml.load(f, Loader=yaml.CSafeLoader)",
+]
 
 [[rules]]
 rule_id = "sast-path-traversal"

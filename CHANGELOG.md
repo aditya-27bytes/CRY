@@ -6,6 +6,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.5.2] - 2026-11-28
+
+### Added
+- **Docker Context Exclusion ([`.dockerignore`](.dockerignore))**: Excludes `.env`, `.env.*` (keeping `.env.example`), `.git`, caches (`__pycache__`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`), virtual environments, `build/` & `dist/`, `*.sarif`, `.cry-baseline.json`, `node_modules`, and `tests/` / `evals/` / `targets/` clones and caches from container build contexts, plus automated hygiene tests in `tests/test_docker_hygiene.py`.
+- **Pinned Build Lockfile ([`requirements-build.txt`](requirements-build.txt)) & Binary SHA-256 Checksums**: Added a pinned Python `3.11+` runtime dependency lockfile generated from the verified `.venv`, and updated `.github/workflows/build-binaries.yml` to generate and upload `<artifact_name>.sha256` files alongside each binary artifact.
+- **Deterministic Fix Coverage Listing (`cry fix --list-supported`)**: Added `VERIFIED_FIX_SPECS`, `FixShapeExample`, `VerifiedFixSpec`, `get_supported_verified_fix_specs()`, and `format_supported_verified_fixes()` in `cry/remediation.py` as the single source of truth shared by `derive_verified_fix()` and `cry fix --list-supported`, plus a **What `cry fix` Can and Cannot Repair** section in `README.md` and parity tests in `tests/test_fix_command.py`.
+- **PyYAML & Python Logical-Line Tests and Fixtures**: Added `tests/fixtures/yaml_load_vulnerable.py` and `tests/fixtures/yaml_load_safe.py` (covering single-line, multi-line, positional, keyword, and `from yaml import load` cases), along with new unit tests across `tests/test_sast_scanner.py`, `tests/test_fix_command.py`, `tests/test_fingerprints.py`, and `tests/test_action_and_precommit.py`.
+
+### Changed & Fixed
+- **Dockerfile Hardening (`Dockerfile`, `README.md`)**: Replaced `COPY . /src` with explicit packaging/source copies (`pyproject.toml`, `README.md`, `LICENSE`, `cry`), created dedicated non-root `USER cry` (`UID`/`GID` `10001`), kept `WORKDIR /workspace`, documented read-only workspace mounts (`-v "$PWD":/workspace:ro`) with separate writable `/reports` mounts, and left a `# TODO` to digest-pin `python:3.11-slim`.
+- **Binary Release Workflow Hygiene (`.github/workflows/build-binaries.yml`, `README.md`)**: Pinned `pyinstaller==6.22.3` (official PyPI release `2026-09-12`), installed runtime dependencies from `requirements-build.txt` + `pip install --no-deps .` (with `# TODO`s for cross-OS `--require-hashes` lockfiles and aligning `openai` in `pyproject.toml`), kept `permissions: contents: read` and 40-char SHA-pinned actions, and documented in `README.md` that binaries are unsigned workflow artifacts built on GitHub runners that require checksum verification.
+- **Python Logical-Line Matching (`cry/scanners/sast.py`, `cry/rules/catalog/sast.toml`)**:
+  - Uses Python's `tokenize` module (`tokenize.generate_tokens`) to assemble multi-line Python statements across parentheses, brackets, braces, and backslash continuations while skipping comments and multiline string constants, reporting the statement's first line (`line_start`) for existing built-in and catalog SAST rules and deduplicating by `(rule_id, file_path, line_start)` so single-line fingerprints remain unchanged.
+  - Updated `CRY-DESER-001` and `sast-insecure-deserialization-yaml` with AST validation to catch missing loaders, positional loaders, and `Loader`/`UnsafeLoader`/`FullLoader`/`CLoader`/`CFullLoader` across `yaml.load` and imported `from yaml import load` calls while ignoring `yaml.safe_load`, `SafeLoader`/`CSafeLoader` (keyword or positional), and unrelated `load()` functions.
+- **Deterministic Multi-Line `cry fix` Support (`cry/remediation.py`, `cry/commands/fix.py`)**: Extended `_derive_python_yaml_safe_load` to handle single-line and multi-line `yaml.load(f)`, positional `yaml.load(f, yaml.FullLoader)`, and `Loader=...` calls while strictly refusing extra arguments, nested calls, unknown loader variables, and bare `from yaml import load` calls; updated `run_fix` to preserve indentation across dedented multi-line verified fixes and track cumulative line-number deltas across multi-fix runs in a single file.
+- **Documentation & Version Alignment**: Bumped CRY to `0.5.2` (`pyproject.toml`, `cry/__init__.py`, `Dockerfile`, `evals/real_apps/manifest.json`, `evals/real_apps/runner.py`, `README.md`, `BENCHMARK.md`, `docs/GITHUB_SETUP.md`) and updated Known Limitations (`README.md`) to clarify that JS/TS line-based matching misses unusual shapes and Python logical-line handling applies to existing rules only.
+
+### Unverified
+- Live GitHub Code Scanning SARIF upload behavior (including alert tracking on GitHub without `primaryLocationLineHash`)
+- Live execution of the composite GitHub Action (`action.yml`) on a real GitHub repository
+- Live creation and in-place updating of sticky PR comments (`cry pr-comment`)
+- Live fork-PR read-only token fallback to `$GITHUB_STEP_SUMMARY`
+- Container image build and execution of `Dockerfile` (`docker` CLI was not installed in the release verification environment)
+
+---
+
 ## [0.5.1] - 2026-11-25
 
 ### Fixed

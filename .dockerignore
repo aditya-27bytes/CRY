@@ -1,0 +1,61 @@
+# Secrets & local environment files (keep .env.example template)
+.env
+**/.env
+.env.*
+**/.env.*
+!.env.example
+*.local
+secrets/
+
+# Version control & CI metadata
+.git
+.git/
+**/.git
+.gitignore
+.gitattributes
+.github/
+
+# Python caches & coverage artifacts
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Build & distribution outputs
+build/
+dist/
+*.egg-info/
+
+# Scanner outputs, baselines & local state
+*.sarif
+.cry-baseline.json
+.cry/
+reports/
+scan_output/
+*.zap.json
+*.semgrep.json
+*.log
+AUDIT_TEST.md
+scratch/
+
+# JavaScript / Node dependencies
+node_modules/
+**/node_modules/
+
+# Test suites & benchmark clones/caches
+tests/
+evals/
+evals/cache/
+.cache/
+targets/

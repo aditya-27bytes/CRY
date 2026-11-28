@@ -611,3 +611,103 @@ def test_js_warns_when_node_binary_missing(tmp_path: Path, monkeypatch: object) 
     assert res.exit_code == 0
     assert "JavaScript syntax validation was skipped" in res.output
     assert "Successfully applied fix" in res.output
+
+
+def test_cry_fix_yaml_positional_and_multiline_shapes(tmp_path: Path) -> None:
+    """Deterministic yaml.load positional FullLoader and multi-line calls fix cleanly and re-scan clean."""
+    app_file = tmp_path / "yaml_shapes.py"
+    app_file.write_text(
+        "import yaml\n\n"
+        "def load_positional(f):\n"
+        "    return yaml.load(f, yaml.FullLoader)\n\n"
+        "def load_multiline_pos(f):\n"
+        "    data = yaml.load(\n"
+        "        f,\n"
+        "        yaml.FullLoader,\n"
+        "    )\n"
+        "    return data\n\n"
+        "def load_multiline_missing(f):\n"
+        "    return yaml.load(\n"
+        "        f,\n"
+        "    )\n",
+        encoding="utf-8",
+    )
+
+    res = runner.invoke(app, ["fix", str(tmp_path), "--yes"])
+    assert res.exit_code == 0
+    assert "Successfully applied fix" in res.output
+
+    updated = app_file.read_text(encoding="utf-8")
+    assert "yaml.load" not in updated
+    assert "    return yaml.safe_load(f)\n" in updated
+    assert "    data = yaml.safe_load(f)\n" in updated
+
+    # Re-scanning the patched file must produce zero findings
+    from cry.scanners.sast import scan_file as sast_scan
+
+    assert sast_scan(app_file, tmp_path, include_tests_and_docs=True) == []
+
+
+def test_cry_fix_refuses_unknown_extra_nested_or_bare_yaml_calls(tmp_path: Path) -> None:
+    """Ambiguous yaml.load calls (extra args, nested calls, unknown loader, bare load) are detected but never rewritten."""
+    app_file = tmp_path / "ambiguous_yaml.py"
+    original_code = (
+        "import yaml\n"
+        "from yaml import load, FullLoader\n\n"
+        "def parse_all(f, custom_loader, process):\n"
+        "    a = yaml.load(f, custom_loader)\n"
+        "    b = yaml.load(f, yaml.FullLoader, extra=True)\n"
+        '    c = yaml.load(open("cfg.yml"), yaml.FullLoader)\n'
+        "    d = process(yaml.load(f, yaml.FullLoader))\n"
+        "    e = load(f, FullLoader)\n"
+        "    return a, b, c, d, e\n"
+    )
+    app_file.write_text(original_code, encoding="utf-8")
+
+    from cry.scanners.sast import scan_file as sast_scan
+
+    findings = sast_scan(app_file, tmp_path, include_tests_and_docs=True)
+    deser_lines = {f.line_start for f in findings if f.cwe_id == "CWE-502"}
+    assert {5, 6, 7, 8, 9}.issubset(deser_lines), f"Expected all 5 detected, got {deser_lines}"
+
+    res = runner.invoke(app, ["fix", str(tmp_path), "--yes"])
+    assert res.exit_code == 0
+    assert "Example (not applicable as-is)" in res.output
+    assert "Successfully applied fix" not in res.output
+    assert app_file.read_text(encoding="utf-8") == original_code
+
+
+def test_list_supported_rules_all_produce_verified_fixes() -> None:
+    """Every rule/shape reported by `cry fix --list-supported` must derive a real fix cleanly."""
+    import ast
+    import re
+
+    from cry.remediation import derive_verified_fix, get_supported_verified_fix_specs
+
+    res = runner.invoke(app, ["fix", "--list-supported"])
+    assert res.exit_code == 0
+    output = res.output
+
+    specs = get_supported_verified_fix_specs()
+    assert specs
+
+    # Verify CLI output matches the authoritative registry and omits example-only rules
+    listed_rule_ids = re.findall(r"^- ([A-Za-z0-9_-]+) \[", output, flags=re.MULTILINE)
+    assert listed_rule_ids == [spec.rule_id for spec in specs]
+    assert "CRY-CMDI-001" not in listed_rule_ids
+    assert "CRY-SQLI-001" not in listed_rule_ids
+    assert "never written to disk" in output
+
+    for spec in specs:
+        assert spec.rule_id in output
+        for shape in spec.shapes:
+            assert shape.shape in output
+            for ext in spec.extensions:
+                derived = derive_verified_fix(spec.rule_id, shape.sample_code, ext)
+                assert derived is not None, (
+                    f"{spec.rule_id} ({ext}) listed shape {shape.shape!r} "
+                    f"returned None for sample {shape.sample_code!r}"
+                )
+                assert derived != shape.sample_code
+                if ext == ".py":
+                    ast.parse(derived)
