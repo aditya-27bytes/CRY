@@ -233,10 +233,12 @@ def test_every_scanner_isolates_per_file_failures(
     # 5. Secrets direct inner error via file_error_scope
     (proj / "bad_sec_inner.py").write_text("API_KEY = 'x'\n", encoding="utf-8")
     sec_errors: list[str] = []
+
+    def _boom_entropy(_: str) -> float:
+        raise RuntimeError("entropy")
+
     with file_error_scope(sec_errors, proj):
-        monkeypatch.setattr(
-            secrets, "_shannon_entropy", lambda _: (_ for _ in ()).throw(RuntimeError("entropy"))
-        )
+        monkeypatch.setattr(secrets, "_shannon_entropy", _boom_entropy)
         (proj / "bad_sec_inner.py").write_text(
             'api_key = "ABCDEFGHIJKLMNOPQRSTUVWXYZ123456"\n',
             encoding="utf-8",
@@ -338,3 +340,67 @@ def test_fix_first_exit_code_one_preserved_with_file_errors(
     res = runner.invoke(app, ["scan", str(proj), "--no-ai", "--fail-on", "warning"])
     assert res.exit_code == 1, res.output
     assert "FIX_FIRST (1 file could not be analyzed)" in res.output
+
+
+@pytest.mark.parametrize(
+    ("other_name", "other_source", "fail_on", "expected_exit", "expected_verdict_note"),
+    [
+        ("ok.py", "c = 3\n", "blocker", 0, "SHIP (1 file could not be analyzed)"),
+        (
+            "warn.py",
+            "import requests\nrequests.get(u, verify=False)\n",
+            "warning",
+            1,
+            "FIX_FIRST (1 file could not be analyzed)",
+        ),
+        (
+            "vuln.py",
+            'import os\nos.system("ls " + user_cmd)\n',
+            "blocker",
+            2,
+            "DONT_SHIP (1 file could not be analyzed)",
+        ),
+    ],
+)
+def test_unanalyzed_verdict_notice_never_wraps_at_80_columns(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    other_name: str,
+    other_source: str,
+    fail_on: str,
+    expected_exit: int,
+    expected_verdict_note: str,
+) -> None:
+    """All verdict notices for unanalyzed files stay on one unbroken line at CI 80-column width."""
+    monkeypatch.setenv("COLUMNS", "80")
+    monkeypatch.setenv("LINES", "24")
+
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "bad.py").write_text("x = 1\n", encoding="utf-8")
+    (proj / other_name).write_text(other_source, encoding="utf-8")
+
+    orig_sast = sast.scan_file
+
+    def _patched_sast(
+        file_path: Path,
+        base_dir: Path,
+        include_tests_and_docs: bool = False,
+        notes: list[str] | None = None,
+        errors: list[str] | None = None,
+    ) -> list[Finding]:
+        if file_path.name == "bad.py":
+            raise RuntimeError("broken bad file")
+        return orig_sast(
+            file_path,
+            base_dir,
+            include_tests_and_docs=include_tests_and_docs,
+            notes=notes,
+            errors=errors,
+        )
+
+    monkeypatch.setattr(sast, "scan_file", _patched_sast)
+    runner = CliRunner()
+    res = runner.invoke(app, ["scan", str(proj), "--no-ai", "--fail-on", fail_on])
+    assert res.exit_code == expected_exit, res.output
+    assert expected_verdict_note in res.output

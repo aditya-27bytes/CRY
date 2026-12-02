@@ -7,7 +7,7 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
-from cry.models import Verdict, VerdictReport
+from cry.models import TriagedFinding, Verdict, VerdictReport
 
 console = Console()
 
@@ -52,7 +52,7 @@ def print_verdict_report(
         border_style = "green"
         headline = "[bold green]NO BLOCKERS FOUND — YOUR APP IS SAFE TO SHIP[/bold green]"
     if err_phrase:
-        headline += f" [bold yellow]({report.verdict.value}: {err_phrase})[/bold yellow]"
+        headline += f"\n[bold yellow]Status: {report.verdict.value} ({err_phrase})[/bold yellow]"
 
     model_info = (
         f"\n[bold]Triage Engine:[/bold] [cyan]{report.model_used}[/cyan]"
@@ -86,6 +86,7 @@ def print_verdict_report(
     # 2. Blockers Section (Must Fix)
     if report.blockers:
         total_blockers = len(report.blockers)
+        remaining_blockers: list[TriagedFinding]
         if all_findings or total_blockers <= max_detailed_blockers:
             detailed_blockers = report.blockers
             remaining_blockers = []
@@ -184,6 +185,7 @@ def print_verdict_report(
     # 3. Warnings Section (Compact, high-density table to prevent terminal overflow)
     if report.warnings:
         total_warnings = len(report.warnings)
+        omitted_warnings: list[TriagedFinding]
         if all_findings or total_warnings <= max_compact_warnings:
             displayed_warnings = report.warnings
             omitted_warnings = []
@@ -332,14 +334,16 @@ def print_verdict_report(
     console.print()
     b_count = len(report.blockers)
     w_count = len(report.warnings)
-    verdict_err_suffix = (
-        f" — [bold yellow]{report.verdict.value} ({err_phrase})[/bold yellow]" if err_phrase else ""
+    verdict_err_line = (
+        f"\n[bold yellow]Verdict: {report.verdict.value} ({err_phrase})[/bold yellow]"
+        if err_phrase
+        else ""
     )
     if report.verdict == Verdict.DONT_SHIP:
         console.print(
             Panel(
                 f"[bold white on red]  FINAL VERDICT: DON'T SHIP  [/bold white on red]  "
-                f"[bold red]{b_count} Blocker{'s' if b_count != 1 else ''}, {w_count} Warning{'s' if w_count != 1 else ''}[/bold red]{verdict_err_suffix}\n\n"
+                f"[bold red]{b_count} Blocker{'s' if b_count != 1 else ''}, {w_count} Warning{'s' if w_count != 1 else ''}[/bold red]{verdict_err_line}\n\n"
                 f"[bold]Action Required:[/bold] Resolve {b_count} critical production blocker{'s' if b_count != 1 else ''} before shipping.\n"
                 f"[dim]Tip: Full code diffs & copy-paste replacement code are in -m AUDIT.md or -o report.json.[/dim]",
                 border_style="red",
@@ -350,7 +354,7 @@ def print_verdict_report(
         console.print(
             Panel(
                 f"[bold black on yellow]  FINAL VERDICT: FIX FIRST  [/bold black on yellow]  "
-                f"[bold yellow]0 Blockers, {w_count} Warning{'s' if w_count != 1 else ''}[/bold yellow]{verdict_err_suffix}\n\n"
+                f"[bold yellow]0 Blockers, {w_count} Warning{'s' if w_count != 1 else ''}[/bold yellow]{verdict_err_line}\n\n"
                 f"[bold]Action Recommended:[/bold] Review and resolve {w_count} warning{'s' if w_count != 1 else ''} before deploying to production.\n"
                 f"[dim]Tip: Advisory details and fix recommendations are in -m AUDIT.md or -o report.json.[/dim]",
                 border_style="yellow",
@@ -361,7 +365,7 @@ def print_verdict_report(
         console.print(
             Panel(
                 "[bold white on green]  FINAL VERDICT: SAFE TO SHIP  [/bold white on green]  "
-                f"[bold green]0 Blockers, 0 Warnings[/bold green]{verdict_err_suffix}\n\n"
+                f"[bold green]0 Blockers, 0 Warnings[/bold green]{verdict_err_line}\n\n"
                 "No production security blockers detected. Your application is safe to ship!",
                 border_style="green",
                 title="Verdict Summary",
