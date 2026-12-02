@@ -1,6 +1,7 @@
 """Tests for the SAST code pattern scanner."""
 
 import logging
+import sys
 import tokenize
 from collections.abc import Callable
 from pathlib import Path
@@ -243,7 +244,8 @@ _MALFORMED_PYTHON_FIXTURES: list[tuple[str, bytes, bool]] = [
     (
         "tabs.py",
         b'if True:\n\tx = 1\n        y = 2\nos.system("ls " + input())\n',
-        True,
+        # Python 3.12+ tokenize tracks tab-vs-space mixing (TabError); 3.11 treats \t == 8 spaces.
+        sys.version_info >= (3, 12),
     ),
     (
         "bad_dedent.py",
