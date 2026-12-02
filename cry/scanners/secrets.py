@@ -5,6 +5,7 @@ and Shannon entropy analysis for detecting unknown high-randomness tokens.
 Runs 100% in native Python — no external binaries required.
 """
 
+import logging
 import math
 import re
 import uuid
@@ -21,7 +22,9 @@ from cry.exclusions import (
 )
 from cry.fingerprints import assign_fingerprints
 from cry.models import Category, Finding, Severity
-from cry.scanners.base import BaseScanner
+from cry.scanners.base import BaseScanner, record_file_error
+
+logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Directories and extensions to skip
@@ -348,22 +351,22 @@ def _should_skip_file(
     return name_lower.endswith(("_test.py", ".spec.ts", ".test.ts", ".spec.js", ".test.js"))
 
 
-def scan_file(
+def _scan_file_inner(
     file_path: Path,
     base_dir: Path,
     include_tests_and_docs: bool = False,
 ) -> list[Finding]:
-    """Scan a single file for leaked secrets."""
+    """Internal per-file secrets scan implementation."""
     findings: list[Finding] = []
+    if not file_path.is_file():
+        return findings
+
     try:
         relative_path = str(file_path.relative_to(base_dir))
     except ValueError:
         relative_path = file_path.name
 
-    try:
-        content = file_path.read_text(encoding="utf-8", errors="ignore")
-    except OSError:
-        return findings
+    content = file_path.read_text(encoding="utf-8", errors="ignore")
 
     # Skip self-flagging of scanner rules or catalog definitions
     if (
@@ -551,6 +554,31 @@ def scan_file(
     return assign_fingerprints(findings, base_dir=base_dir)
 
 
+def scan_file(
+    file_path: Path,
+    base_dir: Path,
+    include_tests_and_docs: bool = False,
+    errors: list[str] | None = None,
+) -> list[Finding]:
+    """Scan a single file for leaked secrets with error isolation."""
+    try:
+        return _scan_file_inner(
+            file_path,
+            base_dir,
+            include_tests_and_docs=include_tests_and_docs,
+        )
+    except Exception as exc:
+        record_file_error(
+            file_path,
+            base_dir,
+            exc,
+            scanner_name="cry-secrets",
+            errors=errors,
+            logger=logger,
+        )
+        return []
+
+
 def _redact_line(line: str, secret: str) -> str:
     """Partially redact the secret value in the code snippet for safe display."""
     if len(secret) <= 8:
@@ -567,6 +595,7 @@ def scan_directory(
     include_vendor: bool = False,
     stats: ExclusionStats | None = None,
     include_tests_and_docs: bool = False,
+    errors: list[str] | None = None,
 ) -> list[Finding]:
     """Scan an entire directory tree for leaked secrets.
 
@@ -617,9 +646,24 @@ def scan_directory(
                 if stats:
                     stats.record_skip(file_path, "build_config")
                 continue
-        findings.extend(
-            scan_file(file_path, target_dir, include_tests_and_docs=include_tests_and_docs)
-        )
+        try:
+            findings.extend(
+                scan_file(
+                    file_path,
+                    target_dir,
+                    include_tests_and_docs=include_tests_and_docs,
+                    errors=errors,
+                )
+            )
+        except Exception as exc:
+            record_file_error(
+                file_path,
+                target_dir,
+                exc,
+                scanner_name="cry-secrets",
+                errors=errors,
+                logger=logger,
+            )
 
     return findings
 
@@ -643,12 +687,14 @@ class SecretsScanner(BaseScanner):
         file_path: Path,
         base_dir: Path,
         include_tests_and_docs: bool = False,
+        errors: list[str] | None = None,
     ) -> list[Finding]:
         """Scan a single file directly."""
         return scan_file(
             file_path,
             base_dir,
             include_tests_and_docs=include_tests_and_docs,
+            errors=errors,
         )
 
     async def scan(
@@ -657,6 +703,7 @@ class SecretsScanner(BaseScanner):
         include_vendor: bool = False,
         stats: ExclusionStats | None = None,
         include_tests_and_docs: bool = False,
+        errors: list[str] | None = None,
     ) -> list[Finding]:
         target_path = Path(target)
         if target_path.is_file():
@@ -664,6 +711,7 @@ class SecretsScanner(BaseScanner):
                 target_path,
                 target_path.parent,
                 include_tests_and_docs=include_tests_and_docs,
+                errors=errors,
             )
         if target_path.is_dir():
             return scan_directory(
@@ -671,5 +719,6 @@ class SecretsScanner(BaseScanner):
                 include_vendor=include_vendor,
                 stats=stats,
                 include_tests_and_docs=include_tests_and_docs,
+                errors=errors,
             )
         return []

@@ -103,7 +103,7 @@ def _parse_single_python_statement(code: str) -> ast.stmt | None:
         candidate = f"{stripped}\n    pass"
     try:
         tree = ast.parse(candidate)
-    except SyntaxError:
+    except (SyntaxError, ValueError):
         return None
     if len(tree.body) != 1:
         return None

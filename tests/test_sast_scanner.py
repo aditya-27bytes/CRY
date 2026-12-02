@@ -1,8 +1,16 @@
 """Tests for the SAST code pattern scanner."""
 
+import logging
+import tokenize
+from collections.abc import Callable
 from pathlib import Path
 
+import pytest
+from typer.testing import CliRunner
+
+from cry.cli import app
 from cry.models import Category, Severity
+from cry.scanners import sast as sast_module
 from cry.scanners.sast import scan_directory, scan_file
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
@@ -229,3 +237,174 @@ def test_python_logical_lines_multiline_and_backslash_deduped(tmp_path: Path) ->
     evals = [f for f in findings if f.rule_id == "CRY-EVAL-001"]
     assert len(evals) == 1
     assert evals[0].line_start == 27
+
+
+_MALFORMED_PYTHON_FIXTURES: list[tuple[str, bytes, bool]] = [
+    (
+        "tabs.py",
+        b'if True:\n\tx = 1\n        y = 2\nos.system("ls " + input())\n',
+        True,
+    ),
+    (
+        "bad_dedent.py",
+        b'def handler():\n    x = 1\n  y = 2\nos.system("ls " + input())\n',
+        True,
+    ),
+    (
+        "unterminated_bracket.py",
+        b'items = [\n    1,\nos.system("ls " + input())\n',
+        True,
+    ),
+    (
+        "unterminated_string.py",
+        b'msg = """unterminated\nos.system("ls " + input())\n',
+        True,
+    ),
+    (
+        "unterminated_single_quote.py",
+        b'msg = "unterminated\nos.system("ls " + input())\n',
+        False,
+    ),
+    (
+        "nul_byte.py",
+        b'x = 1\x00\nyaml.load(raw)\x00\nos.system("ls " + input())\n',
+        True,
+    ),
+    (
+        "invalid_utf8.py",
+        b'# bad utf8: \xff\xfe\xfd\nos.system("ls " + input())\n',
+        False,
+    ),
+    (
+        "latin1.py",
+        b'# -*- coding: latin-1 -*-\ncity = "Montr\xe9al"\nos.system("ls " + input())\n',
+        False,
+    ),
+    (
+        "python2_legacy.py",
+        (
+            b"import os\n"
+            b'print "hello py2"\n'
+            b"val = `123`\n"
+            b"perm = 0777\n"
+            b"try:\n"
+            b"    x = 1\n"
+            b"except Exception, e:\n"
+            b"    x = 2\n"
+            b'os.system("ls " + input())\n'
+        ),
+        False,
+    ),
+]
+
+
+@pytest.fixture(
+    params=_MALFORMED_PYTHON_FIXTURES, ids=[item[0] for item in _MALFORMED_PYTHON_FIXTURES]
+)
+def malformed_python_fixture(
+    request: pytest.FixtureRequest, tmp_path: Path
+) -> tuple[Path, Path, bool]:
+    """Create each malformed or legacy Python input as an isolated file fixture."""
+    filename, content_bytes, expect_fallback_note = request.param
+    target = tmp_path / filename
+    target.write_bytes(content_bytes)
+    return tmp_path, target, expect_fallback_note
+
+
+def test_malformed_python_fixtures_complete_and_report_findings(
+    malformed_python_fixture: tuple[Path, Path, bool],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Tokenizer/parser failures must fall back to per-line SAST rules and emit a note when unavailable."""
+    base_dir, file_path, expect_fallback_note = malformed_python_fixture
+    notes: list[str] = []
+
+    with caplog.at_level(logging.WARNING, logger="cry.scanners.sast"):
+        findings = scan_directory(base_dir, include_tests_and_docs=True, notes=notes)
+
+    cmdi = [f for f in findings if f.rule_id == "CRY-CMDI-001"]
+    assert cmdi, f"Expected CRY-CMDI-001 finding in {file_path.name}, got {findings}"
+    assert cmdi[0].file_path == file_path.name
+
+    if expect_fallback_note:
+        assert any(file_path.name in n and "logical-line" in n.lower() for n in notes), (
+            f"Expected logical-line fallback note for {file_path.name}, got notes={notes}"
+        )
+        assert any(file_path.name in rec.message for rec in caplog.records)
+
+
+def test_empty_python_file_fixture_completes_cleanly(tmp_path: Path) -> None:
+    """Scanning an empty Python file must succeed with zero findings and no errors."""
+    empty_file = tmp_path / "empty.py"
+    empty_file.write_text("", encoding="utf-8")
+    notes: list[str] = []
+
+    findings = scan_file(empty_file, tmp_path, include_tests_and_docs=True, notes=notes)
+    assert findings == []
+    assert notes == []
+
+
+def test_unterminated_bracket_does_not_suppress_yaml_load_finding(tmp_path: Path) -> None:
+    """Falling back to per-line matching must never suppress per-line yaml.load findings."""
+    target = tmp_path / "broken_yaml.py"
+    target.write_text("items = [\n    1,\nyaml.load(raw)\n", encoding="utf-8")
+    notes: list[str] = []
+
+    findings = scan_file(target, tmp_path, include_tests_and_docs=True, notes=notes)
+    assert any(f.cwe_id == "CWE-502" for f in findings)
+    assert any("broken_yaml.py" in n for n in notes)
+
+
+@pytest.mark.parametrize(
+    "exc_factory",
+    [
+        lambda: tokenize.TokenError("bad token", (1, 0)),
+        lambda: IndentationError("bad dedent"),
+        lambda: TabError("mixed tabs and spaces"),
+        lambda: SyntaxError("invalid syntax"),
+        lambda: ValueError("source code string cannot contain null bytes"),
+        lambda: UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid byte"),
+        lambda: RuntimeError("unexpected tokenizer failure"),
+    ],
+)
+def test_logical_line_exception_fallback_records_note(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    exc_factory: Callable[[], Exception],
+) -> None:
+    """Any exception raised during logical-line construction falls back cleanly and records a note."""
+    target = tmp_path / "sample.py"
+    target.write_text('import os\nos.system("ls " + input())\n', encoding="utf-8")
+
+    def _boom(*args: object, **kwargs: object) -> object:
+        raise exc_factory()
+
+    monkeypatch.setattr(sast_module, "_extract_python_logical_statements", _boom)
+    notes: list[str] = []
+    with caplog.at_level(logging.WARNING, logger="cry.scanners.sast"):
+        findings = scan_file(target, tmp_path, include_tests_and_docs=True, notes=notes)
+
+    assert any(f.rule_id == "CRY-CMDI-001" for f in findings)
+    assert len(notes) == 1
+    assert "sample.py" in notes[0]
+    assert "logical-line" in notes[0].lower()
+    assert any("sample.py" in rec.message for rec in caplog.records)
+
+
+def test_cli_scan_tabs_py_reproduction_exits_blocker_and_writes_report(tmp_path: Path) -> None:
+    """Exact Review Finding #1 reproduction: mixed tabs/spaces completes with DONT_SHIP (exit 2) and report."""
+    (tmp_path / "tabs.py").write_text(
+        'if True:\n\tx = 1\n        y = 2\nos.system("ls " + input())\n',
+        encoding="utf-8",
+    )
+    report_path = tmp_path / "report.json"
+
+    runner = CliRunner()
+    result = runner.invoke(app, ["scan", str(tmp_path), "--no-ai", "-o", str(report_path)])
+
+    assert result.exit_code == 2, result.output
+    assert report_path.is_file()
+    report_text = report_path.read_text(encoding="utf-8")
+    assert "DONT_SHIP" in report_text
+    assert "CRY-CMDI-001" in report_text

@@ -31,6 +31,13 @@ def print_verdict_report(
     """
     console.print()
 
+    err_count = report.file_errors_count or len(report.file_errors)
+    err_phrase = (
+        f"{err_count} {'file' if err_count == 1 else 'files'} could not be analyzed"
+        if report.file_errors
+        else ""
+    )
+
     # 1. Headline Verdict Banner
     if report.verdict == Verdict.DONT_SHIP:
         verdict_badge = "[bold white on red]  DON'T SHIP  [/bold white on red]"
@@ -44,6 +51,8 @@ def print_verdict_report(
         verdict_badge = "[bold white on green]  SAFE TO SHIP  [/bold white on green]"
         border_style = "green"
         headline = "[bold green]NO BLOCKERS FOUND — YOUR APP IS SAFE TO SHIP[/bold green]"
+    if err_phrase:
+        headline += f" [bold yellow]({report.verdict.value}: {err_phrase})[/bold yellow]"
 
     model_info = (
         f"\n[bold]Triage Engine:[/bold] [cyan]{report.model_used}[/cyan]"
@@ -313,15 +322,24 @@ def print_verdict_report(
             "finding(s) hidden. Run with [bold]--show-suppressed[/bold] to display them with reasons.[/dim]"
         )
 
+    if report.file_errors:
+        console.print()
+        console.print("[bold yellow]⚠️  Analysis Errors:[/bold yellow]")
+        for err in report.file_errors:
+            console.print(f"   • [yellow]{err}[/yellow]", soft_wrap=True)
+
     # 5. Final Sticky Verdict Card (at the bottom, visible above the user prompt)
     console.print()
     b_count = len(report.blockers)
     w_count = len(report.warnings)
+    verdict_err_suffix = (
+        f" — [bold yellow]{report.verdict.value} ({err_phrase})[/bold yellow]" if err_phrase else ""
+    )
     if report.verdict == Verdict.DONT_SHIP:
         console.print(
             Panel(
                 f"[bold white on red]  FINAL VERDICT: DON'T SHIP  [/bold white on red]  "
-                f"[bold red]{b_count} Blocker{'s' if b_count != 1 else ''}, {w_count} Warning{'s' if w_count != 1 else ''}[/bold red]\n\n"
+                f"[bold red]{b_count} Blocker{'s' if b_count != 1 else ''}, {w_count} Warning{'s' if w_count != 1 else ''}[/bold red]{verdict_err_suffix}\n\n"
                 f"[bold]Action Required:[/bold] Resolve {b_count} critical production blocker{'s' if b_count != 1 else ''} before shipping.\n"
                 f"[dim]Tip: Full code diffs & copy-paste replacement code are in -m AUDIT.md or -o report.json.[/dim]",
                 border_style="red",
@@ -332,7 +350,7 @@ def print_verdict_report(
         console.print(
             Panel(
                 f"[bold black on yellow]  FINAL VERDICT: FIX FIRST  [/bold black on yellow]  "
-                f"[bold yellow]0 Blockers, {w_count} Warning{'s' if w_count != 1 else ''}[/bold yellow]\n\n"
+                f"[bold yellow]0 Blockers, {w_count} Warning{'s' if w_count != 1 else ''}[/bold yellow]{verdict_err_suffix}\n\n"
                 f"[bold]Action Recommended:[/bold] Review and resolve {w_count} warning{'s' if w_count != 1 else ''} before deploying to production.\n"
                 f"[dim]Tip: Advisory details and fix recommendations are in -m AUDIT.md or -o report.json.[/dim]",
                 border_style="yellow",
@@ -343,7 +361,7 @@ def print_verdict_report(
         console.print(
             Panel(
                 "[bold white on green]  FINAL VERDICT: SAFE TO SHIP  [/bold white on green]  "
-                "[bold green]0 Blockers, 0 Warnings[/bold green]\n\n"
+                f"[bold green]0 Blockers, 0 Warnings[/bold green]{verdict_err_suffix}\n\n"
                 "No production security blockers detected. Your application is safe to ship!",
                 border_style="green",
                 title="Verdict Summary",
@@ -354,6 +372,8 @@ def print_verdict_report(
     telemetry_parts = [f"Scanned in {report.scan_duration_seconds:.2f}s"]
     if report.skipped_files_summary:
         telemetry_parts.append(f"Exclusions: {report.skipped_files_summary}")
+    if err_phrase:
+        telemetry_parts.append(f"Unanalyzed: {err_phrase}")
     usage = report.token_usage
     if usage.total_tokens > 0:
         telemetry_parts.append(

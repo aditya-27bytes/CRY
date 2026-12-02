@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import shutil
 import subprocess
 import tempfile
@@ -21,6 +22,11 @@ from cry.models import Finding, TriagedFinding, TriageStatus, Verdict, VerdictRe
 from cry.reporters.json_reporter import export_json_report
 from cry.reporters.markdown import export_markdown_report
 from cry.reporters.terminal import print_verdict_report
+from cry.scanners.base import (
+    count_distinct_error_files,
+    file_error_scope,
+    record_file_error,
+)
 from cry.scanners.config_audit import scan_configurations
 from cry.scanners.dependencies import DependencyScanner, scan_dependencies
 from cry.scanners.network import scan_network_code_patterns
@@ -30,6 +36,8 @@ from cry.scanners.secrets import SecretsScanner
 from cry.scanners.secrets import scan_directory as scan_secrets
 from cry.suppressions import apply_inline_suppressions
 from cry.triage.engine import TriageEngine
+
+logger = logging.getLogger(__name__)
 
 
 def is_git_repository_url(url: str) -> bool:
@@ -51,12 +59,16 @@ def is_http_url(url: str) -> bool:
 
 
 class ExitCode:
-    """Standardized process exit codes for CRY CLI execution."""
+    """Standardized process exit codes for CRY CLI execution.
+
+    Exit code 1 is reserved strictly for FIX_FIRST with --fail-on warning.
+    Exit code 3 covers tool, configuration, target-path, and unhandled internal errors.
+    """
 
     SHIP = 0  # Clean scan or findings within threshold
-    FIX_FIRST = 1  # Warnings present (when fail_on='warning')
+    FIX_FIRST = 1  # Warnings present (reserved for --fail-on warning)
     DONT_SHIP = 2  # Blockers present (when fail_on in ('blocker', 'warning'))
-    ERROR = 3  # Configuration, target path, or tool error
+    ERROR = 3  # Configuration, target path, tool, or unhandled internal error
 
 
 def compute_exit_code(verdict: Verdict, fail_on: str = "blocker") -> int:
@@ -64,9 +76,9 @@ def compute_exit_code(verdict: Verdict, fail_on: str = "blocker") -> int:
 
     Exit codes:
       0 = SHIP (or non-blocking result under active --fail-on threshold)
-      1 = FIX_FIRST (warnings present when --fail-on warning)
+      1 = FIX_FIRST (reserved strictly for warnings present when --fail-on warning)
       2 = DONT_SHIP (blockers present when --fail-on blocker or warning)
-      3 = Tool or configuration error
+      3 = Tool, configuration, or unhandled internal error
     """
     mode = (fail_on or "blocker").strip().lower()
     if mode == "never":
@@ -110,6 +122,89 @@ def validate_configured_fallbacks(
                         f"is not offered by the provider at {base_url}. Run 'cry check' to view available models."
                     )
     return missing
+
+
+def _scan_single_target_file(
+    file_path: Path,
+    base_dir: Path,
+    *,
+    include_tests_and_docs: bool,
+    file_errors: list[str],
+    all_manifests: bool = False,
+) -> list[Finding]:
+    """Run all applicable per-file scanners on one file with per-scanner error isolation."""
+    findings: list[Finding] = []
+    with file_error_scope(file_errors, base_dir):
+        try:
+            findings.extend(
+                SecretsScanner().scan_file(
+                    file_path,
+                    base_dir,
+                    include_tests_and_docs=include_tests_and_docs,
+                    errors=file_errors,
+                )
+            )
+        except Exception as exc:
+            record_file_error(
+                file_path,
+                base_dir,
+                exc,
+                scanner_name="cry-secrets",
+                errors=file_errors,
+                logger=logger,
+            )
+
+        try:
+            findings.extend(
+                SASTScanner().scan_file(
+                    file_path,
+                    base_dir,
+                    include_tests_and_docs=include_tests_and_docs,
+                    errors=file_errors,
+                )
+            )
+        except Exception as exc:
+            record_file_error(
+                file_path, base_dir, exc, scanner_name="cry-sast", errors=file_errors, logger=logger
+            )
+
+        if all_manifests or file_path.name.lower() in (
+            "package.json",
+            "requirements.txt",
+            "pipfile",
+        ):
+            try:
+                findings.extend(
+                    DependencyScanner().scan_file(file_path, base_dir, errors=file_errors)
+                )
+            except Exception as exc:
+                record_file_error(
+                    file_path,
+                    base_dir,
+                    exc,
+                    scanner_name="cry-sca",
+                    errors=file_errors,
+                    logger=logger,
+                )
+
+        try:
+            findings.extend(
+                scan_network_code_patterns(
+                    file_path,
+                    include_tests_and_docs=include_tests_and_docs,
+                    errors=file_errors,
+                )
+            )
+        except Exception as exc:
+            record_file_error(
+                file_path,
+                base_dir,
+                exc,
+                scanner_name="cry-network",
+                errors=file_errors,
+                logger=logger,
+            )
+    return findings
 
 
 def run_scan(
@@ -181,29 +276,19 @@ def run_scan(
         except Exception:
             common_root = resolved_files[0].parent
 
-        multi_secrets: list[Finding] = []
-        multi_sast: list[Finding] = []
-        multi_sca: list[Finding] = []
-        multi_net: list[Finding] = []
+        multi_all: list[Finding] = []
+        multi_errors: list[str] = []
 
         for f_path in resolved_files:
-            multi_secrets.extend(
-                SecretsScanner().scan_file(
-                    f_path, common_root, include_tests_and_docs=include_tests_and_docs
+            multi_all.extend(
+                _scan_single_target_file(
+                    f_path,
+                    common_root,
+                    include_tests_and_docs=include_tests_and_docs,
+                    file_errors=multi_errors,
                 )
-            )
-            multi_sast.extend(
-                SASTScanner().scan_file(
-                    f_path, common_root, include_tests_and_docs=include_tests_and_docs
-                )
-            )
-            if f_path.name in ("package.json", "requirements.txt", "Pipfile"):
-                multi_sca.extend(DependencyScanner().scan_file(f_path, common_root))
-            multi_net.extend(
-                scan_network_code_patterns(f_path, include_tests_and_docs=include_tests_and_docs)
             )
 
-        multi_all = multi_secrets + multi_sast + multi_sca + multi_net
         console.print(f"  [dim]• Files scanned:[/dim]          {len(resolved_files)}")
         console.print(f"  [dim]• Findings detected:[/dim]      {len(multi_all)}")
 
@@ -223,6 +308,7 @@ def run_scan(
             show_suppressed=show_suppressed,
             sarif_output=sarif_output,
             ci=ci,
+            file_errors=multi_errors,
         )
 
     if isinstance(target, list):
@@ -351,29 +437,19 @@ def run_scan(
                 return ExitCode.SHIP
 
             # Scan only changed files
-            secret_findings: list[Finding] = []
-            sast_findings: list[Finding] = []
-            sca_findings: list[Finding] = []
-            net_findings: list[Finding] = []
+            all_findings: list[Finding] = []
+            changed_errors: list[str] = []
 
             for cf in changed_files:
-                secret_findings.extend(
-                    SecretsScanner().scan_file(
-                        cf, target_path, include_tests_and_docs=include_tests_and_docs
+                all_findings.extend(
+                    _scan_single_target_file(
+                        cf,
+                        target_path,
+                        include_tests_and_docs=include_tests_and_docs,
+                        file_errors=changed_errors,
                     )
-                )
-                sast_findings.extend(
-                    SASTScanner().scan_file(
-                        cf, target_path, include_tests_and_docs=include_tests_and_docs
-                    )
-                )
-                if cf.name in ("package.json", "requirements.txt", "Pipfile"):
-                    sca_findings.extend(DependencyScanner().scan_file(cf, target_path))
-                net_findings.extend(
-                    scan_network_code_patterns(cf, include_tests_and_docs=include_tests_and_docs)
                 )
 
-            all_findings = secret_findings + sast_findings + sca_findings + net_findings
             console.print(f"  [dim]• Findings detected in changed files:[/dim] {len(all_findings)}")
             return _run_triage_and_report(
                 all_findings=all_findings,
@@ -391,22 +467,20 @@ def run_scan(
                 show_suppressed=show_suppressed,
                 sarif_output=sarif_output,
                 ci=ci,
+                file_errors=changed_errors,
             )
 
     if target_path.is_file():
         # Single file scan
+        single_errors: list[str] = []
         with console.status("[bold cyan]Scanning single file for flaws & secrets...[/bold cyan]"):
-            secret_findings = SecretsScanner().scan_file(
-                target_path, target_path.parent, include_tests_and_docs=include_tests_and_docs
+            all_findings = _scan_single_target_file(
+                target_path,
+                target_path.parent,
+                include_tests_and_docs=include_tests_and_docs,
+                file_errors=single_errors,
+                all_manifests=True,
             )
-            sast_findings = SASTScanner().scan_file(
-                target_path, target_path.parent, include_tests_and_docs=include_tests_and_docs
-            )
-            sca_findings = DependencyScanner().scan_file(target_path, target_path.parent)
-            net_findings = scan_network_code_patterns(
-                target_path, include_tests_and_docs=include_tests_and_docs
-            )
-        all_findings = secret_findings + sast_findings + sca_findings + net_findings
         console.print(f"  [dim]• Findings detected:[/dim] {len(all_findings)}")
 
         return _run_triage_and_report(
@@ -425,6 +499,7 @@ def run_scan(
             show_suppressed=show_suppressed,
             sarif_output=sarif_output,
             ci=ci,
+            file_errors=single_errors,
         )
     else:
         # Directory scan
@@ -469,49 +544,61 @@ def _execute_scan(
     """Internal helper to scan directory and run triage."""
     c = console or Console()
     exclusion_stats = ExclusionStats()
-    with c.status("[bold cyan]Scanning for leaked secrets...[/bold cyan]"):
-        secret_findings = scan_secrets(
-            scan_dir,
-            settings.MAX_FILE_SIZE_MB,
-            include_vendor=include_vendor,
-            stats=exclusion_stats,
-            include_tests_and_docs=include_tests_and_docs,
-        )
-    c.print(f"  [dim]• Secrets scanner:[/dim]        {len(secret_findings)} finding(s)")
+    file_errors: list[str] = []
 
-    with c.status("[bold cyan]Scanning for code vulnerabilities...[/bold cyan]"):
-        sast_findings = scan_sast(
-            scan_dir,
-            settings.MAX_FILE_SIZE_MB,
-            include_vendor=include_vendor,
-            stats=exclusion_stats,
-            include_tests_and_docs=include_tests_and_docs,
-        )
-    c.print(f"  [dim]• SAST scanner:[/dim]           {len(sast_findings)} finding(s)")
-
-    all_findings = secret_findings + sast_findings
-
-    if is_full_scan:
-        with c.status("[bold cyan]Auditing dependencies & supply-chain manifests...[/bold cyan]"):
-            sca_findings = scan_dependencies(scan_dir)
-        c.print(f"  [dim]• Supply-chain (SCA):[/dim]     {len(sca_findings)} finding(s)")
-
-        with c.status("[bold cyan]Auditing repository & environment configurations...[/bold cyan]"):
-            config_findings = scan_configurations(scan_dir)
-        c.print(f"  [dim]• Config & Git auditor:[/dim]   {len(config_findings)} finding(s)")
-
-        with c.status("[bold cyan]Auditing network endpoints & SSRF attack vectors...[/bold cyan]"):
-            net_findings = scan_network_code_patterns(
+    with file_error_scope(file_errors, scan_dir):
+        with c.status("[bold cyan]Scanning for leaked secrets...[/bold cyan]"):
+            secret_findings = scan_secrets(
                 scan_dir,
+                settings.MAX_FILE_SIZE_MB,
                 include_vendor=include_vendor,
                 stats=exclusion_stats,
                 include_tests_and_docs=include_tests_and_docs,
+                errors=file_errors,
             )
-        c.print(f"  [dim]• Network & SSRF scanner:[/dim] {len(net_findings)} finding(s)")
+        c.print(f"  [dim]• Secrets scanner:[/dim]        {len(secret_findings)} finding(s)")
 
-        all_findings = (
-            secret_findings + sast_findings + sca_findings + config_findings + net_findings
-        )
+        with c.status("[bold cyan]Scanning for code vulnerabilities...[/bold cyan]"):
+            sast_findings = scan_sast(
+                scan_dir,
+                settings.MAX_FILE_SIZE_MB,
+                include_vendor=include_vendor,
+                stats=exclusion_stats,
+                include_tests_and_docs=include_tests_and_docs,
+                errors=file_errors,
+            )
+        c.print(f"  [dim]• SAST scanner:[/dim]           {len(sast_findings)} finding(s)")
+
+        all_findings = secret_findings + sast_findings
+
+        if is_full_scan:
+            with c.status(
+                "[bold cyan]Auditing dependencies & supply-chain manifests...[/bold cyan]"
+            ):
+                sca_findings = scan_dependencies(scan_dir, errors=file_errors)
+            c.print(f"  [dim]• Supply-chain (SCA):[/dim]     {len(sca_findings)} finding(s)")
+
+            with c.status(
+                "[bold cyan]Auditing repository & environment configurations...[/bold cyan]"
+            ):
+                config_findings = scan_configurations(scan_dir, errors=file_errors)
+            c.print(f"  [dim]• Config & Git auditor:[/dim]   {len(config_findings)} finding(s)")
+
+            with c.status(
+                "[bold cyan]Auditing network endpoints & SSRF attack vectors...[/bold cyan]"
+            ):
+                net_findings = scan_network_code_patterns(
+                    scan_dir,
+                    include_vendor=include_vendor,
+                    stats=exclusion_stats,
+                    include_tests_and_docs=include_tests_and_docs,
+                    errors=file_errors,
+                )
+            c.print(f"  [dim]• Network & SSRF scanner:[/dim] {len(net_findings)} finding(s)")
+
+            all_findings = (
+                secret_findings + sast_findings + sca_findings + config_findings + net_findings
+            )
 
     if exclusion_stats.total_skipped > 0:
         c.print(
@@ -535,6 +622,7 @@ def _execute_scan(
         show_suppressed=show_suppressed,
         sarif_output=sarif_output,
         ci=ci,
+        file_errors=file_errors,
     )
 
 
@@ -555,6 +643,7 @@ def _run_triage_and_report(
     show_suppressed: bool = False,
     sarif_output: Path | None = None,
     ci: bool = False,
+    file_errors: list[str] | None = None,
 ) -> int:
     """Run AI or heuristic triage, print verdict, and export reports."""
     c = console or Console()
@@ -624,6 +713,17 @@ def _run_triage_and_report(
         report.skipped_files_summary = exclusion_stats.format_summary()
         if report.skipped_files_summary not in report.summary:
             report.summary += f" [Excluded: {report.skipped_files_summary}.]"
+    if file_errors:
+        deduped_errors = list(dict.fromkeys(file_errors))
+        n_err = count_distinct_error_files(deduped_errors)
+        report.file_errors = deduped_errors
+        report.file_errors_count = n_err
+        verdict_note = (
+            f"{report.verdict.value} "
+            f"({n_err} {'file' if n_err == 1 else 'files'} could not be analyzed)"
+        )
+        if verdict_note not in report.summary:
+            report.summary += f" [{verdict_note}]"
 
     # 6. Populate suppressed and baselined findings in report for transparency
     report.suppressed = [

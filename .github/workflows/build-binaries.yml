@@ -44,9 +44,9 @@ jobs:
           # `pyinstaller-hooks-contrib`, `pefile`, `macholib`, `pywin32-ctypes`).
           python -m pip install -r requirements-build.txt
           python -m pip install --no-deps .
-          # PyInstaller 6.22.3 (official PyPI release 2026-09-12:
+          # PyInstaller 6.22.3 (official PyPI release:
           # https://pypi.org/project/pyinstaller/6.22.3/
-          # sdist sha256: 05eb2f5615503e72939a17d0a4b4aff572c6b0438ee4a17d0a4b481f399362d).
+          # pyinstaller-6.22.3.tar.gz sdist sha256: 05eb2f5615503e72939a7224d68b4aff572c6b0438ee4a17d0a4b481f399362d).
           python -m pip install -c requirements-build.txt pyinstaller==6.22.3
 
       - name: Build standalone executable and SHA-256 checksum (Unix)

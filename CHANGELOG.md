@@ -6,6 +6,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.5.2.1] - 2026-12-02
+
+### Fixed
+- **Python Tokenizer Fallback (`cry/scanners/sast.py`, `cry/remediation.py`)**: Fixed unhandled `TabError` (plus `IndentationError`, `TokenError`, `SyntaxError`, `ValueError`, `UnicodeError`, and unexpected exceptions) in Python logical-line construction (`_build_python_logical_statements()`), falling back to existing per-line matching without deferring/suppressing findings and logging a fallback note (`Logical-line analysis unavailable...`); handled NUL-byte `ast.parse()` `ValueError` under Python 3.11 in `_extract_python_yaml_context()`, `_parse_single_python_stmt()`, and `_parse_single_python_statement()`.
+- **Per-File Error Isolation Across Scanners (`cry/scanners/base.py`, `cry/scanners/{secrets,sast,taint,dependencies,config_audit,network_footprint}.py`, `cry/commands/scan.py`)**: Wrapped per-file work of all six scanners with `record_file_error()`, `file_error_scope()`, and `active_file_scope()` so an unexpected exception on one file is caught, logged, and recorded as `"could not analyze <file>: <ExceptionType>"` while scanning continues on remaining files; added a non-dict guard for `package.json` manifests.
+- **Unanalyzed File Reporting (`cry/models.py`, `cry/reporters/{json_reporter,terminal,sarif,markdown}.py`)**: Exposed `file_errors` and `file_errors_count` on `VerdictReport` (JSON), printed `"could not analyze <file>: <ExceptionType>"` lines and `<VERDICT> (<N> file(s) could not be analyzed)` in terminal summaries and `summary`, added `runs[0].properties.fileErrors` / `fileErrorsCount` in SARIF 2.1.0 output, and added an **Unanalyzed Files** section to Markdown reports.
+- **CLI Global Error Handler & Exit Code Mapping (`cry/cli.py`, `cry/commands/scan.py`, `README.md`)**: Added `CryGroup(TyperGroup)` on `app` so unhandled internal exceptions print `"CRY hit an internal error; run with --debug for details"` and exit cleanly with code **`3`**, outputting full tracebacks only when `--debug` or `CRY_DEBUG=1` is enabled; explicitly documented exit code `1` as reserved for `FIX_FIRST` with `--fail-on warning` and exit code `3` for tool, configuration, or internal errors.
+- **Release Workflow SHA-256 Comment (`.github/workflows/build-binaries.yml`, `tests/test_action_and_precommit.py`)**: Replaced the malformed 63-character `pyinstaller-6.22.3.tar.gz` sdist digest comment with the PyPI-verified 64-character SHA-256 (`05eb2f5615503e72939a7224d68b4aff572c6b0438ee4a17d0a4b481f399362d`) and added offline validation asserting 40-hex commit SHAs and 64-hex SHA-256 digests across workflow and requirements files.
+
+### Changed
+- **Dockerfile Base Image Digest Pin (`Dockerfile`, `tests/test_docker_hygiene.py`)**: Pinned `FROM python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34` (verified multi-arch OCI manifest index via Docker Hub registry API) and added `test_dockerfile_pins_base_image_to_sha256_digest()`.
+- **Version Alignment**: Bumped CRY to `0.5.2.1` across `pyproject.toml`, `cry/__init__.py`, `Dockerfile`, `evals/real_apps/manifest.json`, `evals/real_apps/runner.py`, `README.md`, `BENCHMARK.md`, and `docs/GITHUB_SETUP.md`.
+
+---
+
 ## [0.5.2] - 2026-11-28
 
 ### Added

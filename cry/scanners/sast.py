@@ -14,6 +14,7 @@ Runs 100% in native Python using regex pattern matching — no external binaries
 import ast
 import io
 import keyword
+import logging
 import re
 import textwrap
 import tokenize
@@ -32,8 +33,10 @@ from cry.exclusions import (
 )
 from cry.models import Category, Finding, Severity
 from cry.remediation import FixKind, derive_verified_fix
-from cry.scanners.base import BaseScanner
+from cry.scanners.base import BaseScanner, active_file_scope, file_error_scope, record_file_error
 from cry.scanners.taint import analyze_taint_in_javascript, analyze_taint_in_python
+
+logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Directories and safe paths to skip/annotate
@@ -717,7 +720,7 @@ def _extract_python_yaml_context(source_text: str) -> _PythonYamlContext:
 
     try:
         tree = ast.parse(source_text)
-    except SyntaxError:
+    except (SyntaxError, ValueError):
         return _PythonYamlContext(
             yaml_modules=yaml_modules,
             yaml_load_names=yaml_load_names,
@@ -754,7 +757,7 @@ def _parse_single_python_stmt(code: str) -> ast.stmt | None:
         candidate = f"{stripped}\n    pass"
     try:
         tree = ast.parse(candidate)
-    except SyntaxError:
+    except (SyntaxError, ValueError):
         return None
     if len(tree.body) != 1:
         return None
@@ -874,6 +877,9 @@ def _extract_python_logical_statements(
     non_code_lines: set[int],
 ) -> list[_LogicalStatement]:
     """Group Python tokens into logical statements across parentheses, brackets, braces, and backslashes."""
+    if "\x00" in source_text:
+        raise ValueError("source code cannot contain null bytes")
+
     statements: list[_LogicalStatement] = []
     buf: list[tokenize.TokenInfo] = []
 
@@ -897,20 +903,58 @@ def _extract_python_logical_statements(
                 )
         buf = []
 
-    try:
-        for tok in tokenize.generate_tokens(io.StringIO(source_text).readline):
-            if tok.type in _SKIP_STATEMENT_TOKENS:
-                continue
-            if tok.type == tokenize.NEWLINE:
-                _flush()
-                continue
-            buf.append(tok)
-    except tokenize.TokenError:
-        _flush()
-        return statements
+    for tok in tokenize.generate_tokens(io.StringIO(source_text).readline):
+        if tok.type in _SKIP_STATEMENT_TOKENS:
+            continue
+        if tok.type == tokenize.NEWLINE:
+            _flush()
+            continue
+        buf.append(tok)
 
     _flush()
     return statements
+
+
+def _logical_line_fallback(
+    relative_path: str,
+    exc: BaseException,
+    notes: list[str] | None,
+) -> tuple[list[_LogicalStatement], set[int]]:
+    """Record a warning note and return empty logical statements to fall back to per-line matching."""
+    note = (
+        f"Logical-line analysis unavailable for {relative_path} "
+        f"({type(exc).__name__}); falling back to per-line matching."
+    )
+    logger.warning("%s", note)
+    if notes is not None:
+        notes.append(note)
+    return [], set()
+
+
+def _build_python_logical_statements(
+    source_text: str,
+    raw_lines: list[str],
+    non_code_lines: set[int],
+    *,
+    relative_path: str,
+    notes: list[str] | None = None,
+) -> tuple[list[_LogicalStatement], set[int]]:
+    """Assemble Python logical statements, falling back safely to per-line matching on any error."""
+    try:
+        logical_stmts = _extract_python_logical_statements(source_text, raw_lines, non_code_lines)
+        multiline_span_lines: set[int] = set()
+        for stmt in logical_stmts:
+            if stmt.end_line > stmt.start_line:
+                multiline_span_lines.update(range(stmt.start_line, stmt.end_line + 1))
+        return logical_stmts, multiline_span_lines
+    except (tokenize.TokenError, TabError, UnicodeError) as exc:
+        return _logical_line_fallback(relative_path, exc, notes)
+    except (IndentationError, ValueError) as exc:
+        return _logical_line_fallback(relative_path, exc, notes)
+    except SyntaxError as exc:
+        return _logical_line_fallback(relative_path, exc, notes)
+    except Exception as exc:
+        return _logical_line_fallback(relative_path, exc, notes)
 
 
 def _evaluate_text_against_rules(
@@ -934,6 +978,7 @@ def _evaluate_text_against_rules(
     seen_rule_locs: set[tuple[str, str, int]],
     matched_lines_by_rule: dict[tuple[str, str], set[int]],
     skip_rules_matching_range: tuple[int, int] | None = None,
+    errors: list[str] | None = None,
 ) -> None:
     """Match built-in and catalog SAST rules against a physical or logical line without duplication."""
     stripped = match_text.strip()
@@ -989,10 +1034,21 @@ def _evaluate_text_against_rules(
             description += " (This file is in a test/mock directory — verify if this file is deployed to production)."
 
         taint = None
-        if extension == ".py":
-            taint = analyze_taint_in_python(file_path, line_start)
-        elif extension in {".ts", ".tsx", ".js", ".jsx"}:
-            taint = analyze_taint_in_javascript(content, line_start)
+        try:
+            if extension == ".py":
+                taint = analyze_taint_in_python(file_path, line_start)
+            elif extension in {".ts", ".tsx", ".js", ".jsx"}:
+                taint = analyze_taint_in_javascript(content, line_start)
+        except Exception as exc:
+            record_file_error(
+                file_path,
+                base_dir,
+                exc,
+                scanner_name="cry-taint",
+                errors=errors,
+                logger=logger,
+            )
+            taint = None
 
         if rule.rule_id == "CRY-SQLI-001":
             is_direct_syntax = any(s in match_text for s in ("+", 'f"', "f'", "`", "%"))
@@ -1163,23 +1219,25 @@ def _evaluate_text_against_rules(
                 break
 
 
-def scan_file(
+def _scan_file_inner(
     file_path: Path,
     base_dir: Path,
     include_tests_and_docs: bool = False,
+    notes: list[str] | None = None,
+    errors: list[str] | None = None,
 ) -> list[Finding]:
-    """Scan a single source file for dangerous code patterns."""
+    """Internal per-file SAST implementation."""
     findings: list[Finding] = []
+    if not file_path.is_file():
+        return findings
+
     try:
         relative_path = str(file_path.relative_to(base_dir))
     except ValueError:
         relative_path = file_path.name
     extension = file_path.suffix.lower()
 
-    try:
-        content = file_path.read_text(encoding="utf-8", errors="ignore")
-    except OSError:
-        return findings
+    content = file_path.read_text(encoding="utf-8", errors="ignore")
 
     # Avoid self-flagging of the rule definitions inside this scanner itself
     if file_path.name == "sast.py" and "scanners" in file_path.parts:
@@ -1194,10 +1252,13 @@ def scan_file(
     multiline_span_lines: set[int] = set()
     if extension == ".py":
         yaml_ctx = _extract_python_yaml_context(content)
-        logical_stmts = _extract_python_logical_statements(content, lines, non_code_lines)
-        for stmt in logical_stmts:
-            if stmt.end_line > stmt.start_line:
-                multiline_span_lines.update(range(stmt.start_line, stmt.end_line + 1))
+        logical_stmts, multiline_span_lines = _build_python_logical_statements(
+            content,
+            lines,
+            non_code_lines,
+            relative_path=relative_path,
+            notes=notes,
+        )
 
     seen_rule_locs: set[tuple[str, str, int]] = set()
     matched_lines_by_rule: dict[tuple[str, str], set[int]] = {}
@@ -1225,6 +1286,7 @@ def scan_file(
             findings=findings,
             seen_rule_locs=seen_rule_locs,
             matched_lines_by_rule=matched_lines_by_rule,
+            errors=errors,
         )
 
     # 2. Python logical-line pass for multi-line statements (parens, brackets, braces, `\`)
@@ -1253,6 +1315,7 @@ def scan_file(
                 seen_rule_locs=seen_rule_locs,
                 matched_lines_by_rule=matched_lines_by_rule,
                 skip_rules_matching_range=(stmt.start_line, stmt.end_line),
+                errors=errors,
             )
 
     if not include_tests_and_docs:
@@ -1269,12 +1332,52 @@ def scan_file(
     return findings
 
 
+def scan_file(
+    file_path: Path,
+    base_dir: Path,
+    include_tests_and_docs: bool = False,
+    notes: list[str] | None = None,
+    errors: list[str] | None = None,
+) -> list[Finding]:
+    """Scan a single source file for dangerous code patterns with error isolation."""
+    try:
+        with active_file_scope(file_path, base_dir):
+            if errors is not None:
+                with file_error_scope(errors, base_dir):
+                    return _scan_file_inner(
+                        file_path,
+                        base_dir,
+                        include_tests_and_docs=include_tests_and_docs,
+                        notes=notes,
+                        errors=errors,
+                    )
+            return _scan_file_inner(
+                file_path,
+                base_dir,
+                include_tests_and_docs=include_tests_and_docs,
+                notes=notes,
+                errors=errors,
+            )
+    except Exception as exc:
+        record_file_error(
+            file_path,
+            base_dir,
+            exc,
+            scanner_name="cry-sast",
+            errors=errors,
+            logger=logger,
+        )
+        return []
+
+
 def scan_directory(
     target_dir: Path,
     max_file_size_mb: int = 5,
     include_vendor: bool = False,
     stats: ExclusionStats | None = None,
     include_tests_and_docs: bool = False,
+    notes: list[str] | None = None,
+    errors: list[str] | None = None,
 ) -> list[Finding]:
     """Scan an entire directory tree for dangerous code patterns.
 
@@ -1313,9 +1416,25 @@ def scan_directory(
             continue
         if not include_tests_and_docs and is_documentation_file(file_path):
             continue
-        findings.extend(
-            scan_file(file_path, target_dir, include_tests_and_docs=include_tests_and_docs)
-        )
+        try:
+            findings.extend(
+                scan_file(
+                    file_path,
+                    target_dir,
+                    include_tests_and_docs=include_tests_and_docs,
+                    notes=notes,
+                    errors=errors,
+                )
+            )
+        except Exception as exc:
+            record_file_error(
+                file_path,
+                target_dir,
+                exc,
+                scanner_name="cry-sast",
+                errors=errors,
+                logger=logger,
+            )
 
     return findings
 
@@ -1339,12 +1458,16 @@ class SASTScanner(BaseScanner):
         file_path: Path,
         base_dir: Path,
         include_tests_and_docs: bool = False,
+        notes: list[str] | None = None,
+        errors: list[str] | None = None,
     ) -> list[Finding]:
         """Scan a single file directly."""
         return scan_file(
             file_path,
             base_dir,
             include_tests_and_docs=include_tests_and_docs,
+            notes=notes,
+            errors=errors,
         )
 
     async def scan(
@@ -1353,6 +1476,8 @@ class SASTScanner(BaseScanner):
         include_vendor: bool = False,
         stats: ExclusionStats | None = None,
         include_tests_and_docs: bool = False,
+        notes: list[str] | None = None,
+        errors: list[str] | None = None,
     ) -> list[Finding]:
         target_path = Path(target)
         if target_path.is_file():
@@ -1360,6 +1485,8 @@ class SASTScanner(BaseScanner):
                 target_path,
                 target_path.parent,
                 include_tests_and_docs=include_tests_and_docs,
+                notes=notes,
+                errors=errors,
             )
         if target_path.is_dir():
             return scan_directory(
@@ -1367,5 +1494,7 @@ class SASTScanner(BaseScanner):
                 include_vendor=include_vendor,
                 stats=stats,
                 include_tests_and_docs=include_tests_and_docs,
+                notes=notes,
+                errors=errors,
             )
         return []

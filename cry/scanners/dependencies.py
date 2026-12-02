@@ -8,12 +8,15 @@ Scans manifest files (package.json, requirements.txt, pyproject.toml) for:
 """
 
 import json
+import logging
 import re
 import uuid
 from pathlib import Path
 
 from cry.models import Category, Finding, Severity
-from cry.scanners.base import BaseScanner
+from cry.scanners.base import BaseScanner, record_file_error
+
+logger = logging.getLogger(__name__)
 
 # Directories to skip
 SKIP_DIRS: set[str] = {
@@ -120,16 +123,17 @@ def _should_skip(path: Path) -> bool:
     return any(p in SKIP_DIRS for p in path.parts)
 
 
-def scan_package_json(file_path: Path, base_dir: Path) -> list[Finding]:
+def _scan_package_json_inner(file_path: Path, base_dir: Path) -> list[Finding]:
     """Scan a package.json file for dangerous scripts, wildcards, and known CVEs."""
     findings: list[Finding] = []
+    if not file_path.is_file():
+        return findings
     rel_path = str(file_path.relative_to(base_dir))
 
-    try:
-        content = file_path.read_text(encoding="utf-8", errors="ignore")
-        data = json.loads(content)
-    except Exception:
-        return findings
+    content = file_path.read_text(encoding="utf-8", errors="ignore")
+    data = json.loads(content)
+    if not isinstance(data, dict):
+        raise ValueError("package.json root must be a JSON object")
 
     # 1. Audit lifecycle scripts for dangerous remote execution
     scripts = data.get("scripts", {})
@@ -236,15 +240,34 @@ def scan_package_json(file_path: Path, base_dir: Path) -> list[Finding]:
     return findings
 
 
-def scan_requirements_txt(file_path: Path, base_dir: Path) -> list[Finding]:
+def scan_package_json(
+    file_path: Path,
+    base_dir: Path,
+    errors: list[str] | None = None,
+) -> list[Finding]:
+    """Scan a package.json file for dangerous scripts, wildcards, and known CVEs with error isolation."""
+    try:
+        return _scan_package_json_inner(file_path, base_dir)
+    except Exception as exc:
+        record_file_error(
+            file_path,
+            base_dir,
+            exc,
+            scanner_name="cry-sca",
+            errors=errors,
+            logger=logger,
+        )
+        return []
+
+
+def _scan_requirements_txt_inner(file_path: Path, base_dir: Path) -> list[Finding]:
     """Scan a requirements.txt file for unencrypted indexes, wildcards, and known CVEs."""
     findings: list[Finding] = []
+    if not file_path.is_file():
+        return findings
     rel_path = str(file_path.relative_to(base_dir))
 
-    try:
-        content = file_path.read_text(encoding="utf-8", errors="ignore")
-    except Exception:
-        return findings
+    content = file_path.read_text(encoding="utf-8", errors="ignore")
 
     for line_num, raw_line in enumerate(content.splitlines(), start=1):
         line = raw_line.strip()
@@ -303,27 +326,64 @@ def scan_requirements_txt(file_path: Path, base_dir: Path) -> list[Finding]:
     return findings
 
 
-def scan_dependencies(target_dir: Path) -> list[Finding]:
+def scan_requirements_txt(
+    file_path: Path,
+    base_dir: Path,
+    errors: list[str] | None = None,
+) -> list[Finding]:
+    """Scan a requirements.txt file with per-file error isolation."""
+    try:
+        return _scan_requirements_txt_inner(file_path, base_dir)
+    except Exception as exc:
+        record_file_error(
+            file_path,
+            base_dir,
+            exc,
+            scanner_name="cry-sca",
+            errors=errors,
+            logger=logger,
+        )
+        return []
+
+
+def _scan_dependency_manifest(
+    file_path: Path,
+    base_dir: Path,
+    errors: list[str] | None = None,
+) -> list[Finding]:
+    """Dispatch a single dependency manifest file safely with error isolation."""
+    name = file_path.name.lower()
+    try:
+        if name == "package.json":
+            return scan_package_json(file_path, base_dir, errors=errors)
+        if "requirements" in name and name.endswith(".txt"):
+            return scan_requirements_txt(file_path, base_dir, errors=errors)
+    except Exception as exc:
+        record_file_error(
+            file_path,
+            base_dir,
+            exc,
+            scanner_name="cry-sca",
+            errors=errors,
+            logger=logger,
+        )
+    return []
+
+
+def scan_dependencies(
+    target_dir: Path,
+    errors: list[str] | None = None,
+) -> list[Finding]:
     """Scan all dependency manifests in the target directory."""
     findings: list[Finding] = []
 
     if target_dir.is_file():
-        name = target_dir.name.lower()
-        if name == "package.json":
-            return scan_package_json(target_dir, target_dir.parent)
-        elif "requirements" in name and name.endswith(".txt"):
-            return scan_requirements_txt(target_dir, target_dir.parent)
-        return []
+        return _scan_dependency_manifest(target_dir, target_dir.parent, errors=errors)
 
     for file_path in target_dir.rglob("*"):
         if not file_path.is_file() or _should_skip(file_path):
             continue
-
-        name = file_path.name.lower()
-        if name == "package.json":
-            findings.extend(scan_package_json(file_path, target_dir))
-        elif "requirements" in name and name.endswith(".txt"):
-            findings.extend(scan_requirements_txt(file_path, target_dir))
+        findings.extend(_scan_dependency_manifest(file_path, target_dir, errors=errors))
 
     return findings
 
@@ -342,14 +402,18 @@ class DependencyScanner(BaseScanner):
     def is_available(self) -> bool:
         return True
 
-    def scan_file(self, file_path: Path, base_dir: Path) -> list[Finding]:
-        name = file_path.name.lower()
-        if name == "package.json":
-            return scan_package_json(file_path, base_dir)
-        elif "requirements" in name and name.endswith(".txt"):
-            return scan_requirements_txt(file_path, base_dir)
-        return []
+    def scan_file(
+        self,
+        file_path: Path,
+        base_dir: Path,
+        errors: list[str] | None = None,
+    ) -> list[Finding]:
+        return _scan_dependency_manifest(file_path, base_dir, errors=errors)
 
-    async def scan(self, target: Path | str) -> list[Finding]:
+    async def scan(
+        self,
+        target: Path | str,
+        errors: list[str] | None = None,
+    ) -> list[Finding]:
         target_path = Path(target).resolve()
-        return scan_dependencies(target_path)
+        return scan_dependencies(target_path, errors=errors)

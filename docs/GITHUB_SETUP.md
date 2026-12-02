@@ -2,7 +2,7 @@
 
 > [!IMPORTANT]
 > **Unverified Live Status Notice**
-> As of **v0.5.2**, CRY's GitHub Action (`action.yml`), SARIF ingestion via `github/codeql-action/upload-sarif`, sticky PR comments (`cry pr-comment`), and `$GITHUB_STEP_SUMMARY` fallback have **only been tested offline with mocked HTTP calls (`tests/test_pr_comment.py`, `tests/test_sarif_and_ci.py`, `tests/test_action_and_precommit.py`)**.
+> As of **v0.5.2.1**, CRY's GitHub Action (`action.yml`), SARIF ingestion via `github/codeql-action/upload-sarif`, sticky PR comments (`cry pr-comment`), and `$GITHUB_STEP_SUMMARY` fallback have **only been tested offline with mocked HTTP calls (`tests/test_pr_comment.py`, `tests/test_sarif_and_ci.py`, `tests/test_action_and_precommit.py`)**.
 >
 > **Do not claim any of these integrations work on GitHub.com until you execute this checklist on a real scratch repository and verify each expected result.**
 
@@ -13,7 +13,7 @@
 1. Create a dedicated **public scratch GitHub repository** (e.g. `your-user/cry-scratch-test`), initialized with a `main` branch.
    - *Why public?* GitHub Code Scanning (`Security` -> `Code scanning`) is available free on public repositories (private repositories require GitHub Advanced Security / Code Security licensing).
 2. A second GitHub account (or a Personal Access Token / restricted `pull-requests: read` permission block) for scenario **(d)** (fork PR with read-only token).
-3. Push **CRY** (`v0.5.2`) to `aditya-27bytes/CRY` first, and note the exact 40-character release commit SHA (`git rev-parse HEAD`) for pinning `uses: aditya-27bytes/CRY@<RELEASE_SHA>` (every third-party workflow reference below should replace `<CRY_RELEASE_SHA>` with that real SHA before committing).
+3. Push **CRY** (`v0.5.2.1`) to `aditya-27bytes/CRY` first, and note the exact 40-character release commit SHA (`git rev-parse HEAD`) for pinning `uses: aditya-27bytes/CRY@<RELEASE_SHA>` (every third-party workflow reference below should replace `<CRY_RELEASE_SHA>` with that real SHA before committing).
 
 ---
 
@@ -46,7 +46,7 @@
              python-version: "3.11"
 
          - name: Run CRY Composite Action
-           uses: aditya-27bytes/CRY@<CRY_RELEASE_SHA> # TODO: set real commit SHA of v0.5.2
+           uses: aditya-27bytes/CRY@<CRY_RELEASE_SHA> # TODO: set real commit SHA of v0.5.2.1
            with:
              path: "src"
              ai: "false"
@@ -97,7 +97,7 @@
              python-version: "3.11"
 
          - name: Run CRY and Export SARIF
-           uses: aditya-27bytes/CRY@<CRY_RELEASE_SHA> # TODO: set real commit SHA of v0.5.2
+           uses: aditya-27bytes/CRY@<CRY_RELEASE_SHA> # TODO: set real commit SHA of v0.5.2.1
            with:
              path: "src"
              ai: "false"
@@ -115,7 +115,7 @@
 - Step `Run CRY and Export SARIF` writes `results.sarif` in SARIF `2.1.0` format (`cry/v1` in `partialFingerprints`, `%SRCROOT%` relative path `src/vuln.py`).
 - Step `Upload SARIF to GitHub Code Scanning` completes without schema rejection or missing-path warnings.
 - Open the scratch repository's **Security** tab -> **Code scanning**:
-  - An open alert appears under tool **CRY** (version `0.5.2`), mapped to severity `Error` (`level: "error"`), displaying rule details, remediation Markdown, and the highlighted snippet on `src/vuln.py`.
+  - An open alert appears under tool **CRY** (version `0.5.2.1`), mapped to severity `Error` (`level: "error"`), displaying rule details, remediation Markdown, and the highlighted snippet on `src/vuln.py`.
 - Pushing a clean commit replacing `eval(raw)` re-uploads SARIF and automatically transitions that alert to **Closed / Fixed** without creating duplicate alerts.
 
 ---

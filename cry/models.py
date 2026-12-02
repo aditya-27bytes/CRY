@@ -262,6 +262,14 @@ class VerdictReport(BaseModel):
     skipped_files_summary: str | None = Field(
         default=None, description="Summary and breakdown of skipped/excluded files"
     )
+    file_errors: list[str] = Field(
+        default_factory=list,
+        description="Per-file scanner analysis failures formatted as 'could not analyze <file>: <ExceptionType>'",
+    )
+    file_errors_count: int = Field(
+        default=0,
+        description="Number of distinct files that could not be analyzed due to unexpected scanner errors",
+    )
 
 
 class ModelBenchmarkScorecard(BaseModel):

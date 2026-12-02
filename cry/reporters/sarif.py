@@ -205,6 +205,10 @@ def generate_sarif_dict(report: VerdictReport) -> dict[str, Any]:
                     }
                 },
                 "results": results_list,
+                "properties": {
+                    "fileErrors": list(report.file_errors),
+                    "fileErrorsCount": report.file_errors_count or len(report.file_errors),
+                },
             }
         ],
     }

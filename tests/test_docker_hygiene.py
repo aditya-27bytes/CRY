@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fnmatch
+import re
 import shlex
 from pathlib import Path
 
@@ -162,3 +163,14 @@ def test_dockerfile_non_root_user_workdir_and_safe_copies() -> None:
             assert not _is_ignored(normalized, patterns), (
                 f"Dockerfile copies path {src!r} which is excluded by .dockerignore"
             )
+
+
+def test_dockerfile_pins_base_image_to_sha256_digest() -> None:
+    """Verify Dockerfile FROM instruction pins an immutable 64-hex sha256 manifest digest."""
+    instructions = _parse_dockerfile_instructions(DOCKERFILE)
+    from_directives = [rest.strip() for instr, rest in instructions if instr == "FROM"]
+    assert from_directives, "Dockerfile must contain a FROM instruction"
+    for base_ref in from_directives:
+        assert re.fullmatch(r"[^\s@]+@sha256:[0-9a-f]{64}", base_ref), (
+            f"Dockerfile base image must pin @sha256:<64-hex>, got {base_ref!r}"
+        )

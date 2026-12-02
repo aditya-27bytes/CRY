@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from typer.testing import CliRunner
@@ -136,3 +137,72 @@ def test_build_binaries_workflow_pins_deps_pyinstaller_and_checksums() -> None:
     assert "--no-deps ." in wf_text
     assert "${{ matrix.artifact_name }}.sha256" in wf_text
     assert "dist/${{ matrix.artifact_name }}.sha256" in wf_text
+
+
+def _find_malformed_hashes(text: str, source_name: str) -> list[str]:
+    """Return error messages for any malformed SHA-1 (40-hex) or SHA-256 (64-hex) tokens."""
+    errors: list[str] = []
+
+    uses_ref_re = re.compile(r"uses:\s*[^\s#]+@([^\s#]+)")
+    for lineno, line in enumerate(text.splitlines(), start=1):
+        m_uses = uses_ref_re.search(line)
+        if m_uses:
+            ref = m_uses.group(1)
+            if not re.fullmatch(r"[0-9a-f]{40}", ref):
+                errors.append(
+                    f"{source_name}:{lineno}: action ref {ref!r} must be a 40-char lowercase commit SHA"
+                )
+
+    sha256_claim_re = re.compile(r"(?:sha256|sha-256)\s*[:=]\s*([0-9a-fA-F]+)\b", re.IGNORECASE)
+    for lineno, line in enumerate(text.splitlines(), start=1):
+        for m_sha in sha256_claim_re.finditer(line):
+            digest = m_sha.group(1)
+            if len(digest) != 64:
+                errors.append(
+                    f"{source_name}:{lineno}: sha256 digest {digest!r} has length {len(digest)} (expected 64)"
+                )
+
+    hex_candidate_re = re.compile(r"\b[0-9a-fA-F]{32,80}\b")
+    for lineno, line in enumerate(text.splitlines(), start=1):
+        for m_hex in hex_candidate_re.finditer(line):
+            tok = m_hex.group(0)
+            if len(tok) not in (40, 64):
+                errors.append(
+                    f"{source_name}:{lineno}: hex digest candidate {tok!r} has invalid length {len(tok)} (expected 40 or 64)"
+                )
+
+    return errors
+
+
+def test_workflows_and_requirements_have_valid_hash_lengths() -> None:
+    """Every workflow and requirements file must only contain well-formed 40-hex or 64-hex digests."""
+    wf_files = [
+        p
+        for ext in ("*.yml", "*.yaml")
+        for p in sorted(Path(".github/workflows").glob(ext))
+        if p.is_file()
+    ]
+    req_files = [
+        p
+        for p in sorted(Path(".").rglob("*requirements*.txt"))
+        if p.is_file()
+        and not any(
+            part in {".git", ".venv", "venv", "node_modules", "eval_runs", "files"}
+            for part in p.parts
+        )
+    ]
+    targets = wf_files + req_files
+    assert targets, "Expected workflow and requirements files in repository"
+
+    all_errors: list[str] = []
+    for path in targets:
+        all_errors.extend(_find_malformed_hashes(path.read_text(encoding="utf-8"), str(path)))
+    assert all_errors == [], f"Malformed hash literals detected: {all_errors}"
+
+    # Verify the validator catches malformed 39-hex and 63-hex strings as regression protection
+    bad_sample = (
+        "uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af68\n"
+        "# sdist sha256: 05eb2f5615503e72939a17d0a4b4aff572c6b0438ee4a17d0a4b481f399362d\n"
+    )
+    caught = _find_malformed_hashes(bad_sample, "synthetic.yml")
+    assert len(caught) >= 2

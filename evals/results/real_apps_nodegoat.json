@@ -1,6 +1,6 @@
 {
   "suite": "real_apps_benchmark",
-  "version": "0.5.2",
+  "version": "0.5.2.1",
   "results": [
     {
       "name": "OWASP NodeGoat",

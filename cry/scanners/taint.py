@@ -7,9 +7,14 @@
 """
 
 import ast
+import logging
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from cry.scanners.base import get_active_base_dir, get_active_file_path, record_file_error
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -429,15 +434,32 @@ class PythonTaintVisitor(ast.NodeVisitor):
         self.generic_visit(node)
 
 
-def analyze_taint_in_python(file_path: Path, target_line: int) -> TaintResult | None:
+def analyze_taint_in_python(
+    file_path: Path,
+    target_line: int,
+    *,
+    base_dir: Path | None = None,
+    errors: list[str] | None = None,
+) -> TaintResult | None:
     """Analyze Python file AST to verify taint flow at target_line."""
     try:
         content = file_path.read_text(encoding="utf-8", errors="ignore")
-        tree = ast.parse(content)
+        try:
+            tree = ast.parse(content)
+        except (SyntaxError, ValueError):
+            return None
         visitor = PythonTaintVisitor(target_line)
         visitor.visit(tree)
         return visitor.taint_result
-    except Exception:
+    except Exception as exc:
+        record_file_error(
+            file_path,
+            base_dir if base_dir is not None else get_active_base_dir() or file_path.parent,
+            exc,
+            scanner_name="cry-taint",
+            errors=errors,
+            logger=logger,
+        )
         return None
 
 
@@ -647,7 +669,7 @@ def _process_js_statement(
         tainted_map.pop(a_var, None)
 
 
-def analyze_taint_in_javascript(content: str, target_line: int) -> TaintResult | None:
+def _analyze_taint_in_javascript_impl(content: str, target_line: int) -> TaintResult | None:
     """Statement-level dataflow analysis with pattern matching for JS/TS route handlers and sinks."""
     lines = content.splitlines()
     if target_line < 1 or target_line > len(lines):
@@ -762,3 +784,32 @@ def analyze_taint_in_javascript(content: str, target_line: int) -> TaintResult |
         )
 
     return None
+
+
+def analyze_taint_in_javascript(
+    content: str,
+    target_line: int,
+    *,
+    file_path: Path | None = None,
+    base_dir: Path | None = None,
+    errors: list[str] | None = None,
+) -> TaintResult | None:
+    """Analyze JS/TS statements for taint propagation with error isolation."""
+    try:
+        return _analyze_taint_in_javascript_impl(content, target_line)
+    except Exception as exc:
+        resolved_file = file_path if file_path is not None else get_active_file_path()
+        if resolved_file is not None:
+            record_file_error(
+                resolved_file,
+                base_dir if base_dir is not None else get_active_base_dir() or resolved_file.parent,
+                exc,
+                scanner_name="cry-taint",
+                errors=errors,
+                logger=logger,
+            )
+        else:
+            logger.warning(
+                "[cry-taint] JavaScript taint analysis failed (%s): %s", type(exc).__name__, exc
+            )
+        return None

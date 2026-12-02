@@ -28,6 +28,9 @@ def export_markdown_report(report: VerdictReport, output_path: Path) -> Path:
 
     if report.skipped_files_summary:
         lines.append(f"- **Exclusions**: `{report.skipped_files_summary}`")
+    if report.file_errors:
+        err_n = report.file_errors_count or len(report.file_errors)
+        lines.append(f"- **Unanalyzed Files**: `{err_n}`")
 
     lines.extend(
         [
@@ -38,6 +41,13 @@ def export_markdown_report(report: VerdictReport, output_path: Path) -> Path:
             "",
         ]
     )
+
+    if report.file_errors:
+        lines.append("## ⚠️ Files That Could Not Be Analyzed")
+        lines.append("")
+        for err in report.file_errors:
+            lines.append(f"- `{err}`")
+        lines.append("")
 
     # 1. Critical Blockers
     if report.blockers:

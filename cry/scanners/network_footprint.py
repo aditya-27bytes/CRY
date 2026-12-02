@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 import socket
 import uuid
@@ -27,8 +28,10 @@ from cry.network_ip import (
     is_private_rfc1918,
     normalize_ip,
 )
-from cry.scanners.base import BaseScanner
+from cry.scanners.base import BaseScanner, active_file_scope, file_error_scope, record_file_error
 from cry.scanners.taint import analyze_taint_in_javascript, analyze_taint_in_python
+
+logger = logging.getLogger(__name__)
 
 SKIP_DIRS: set[str] = {
     ".git",
@@ -130,10 +133,19 @@ class ProjectNetworkReport:
     scan_timestamp: datetime = field(default_factory=lambda: datetime.now(UTC))
 
 
-def scan_file_network(file_path: Path, base_dir: Path) -> list[Finding]:
+def _scan_file_network_inner(
+    file_path: Path,
+    base_dir: Path,
+    errors: list[str] | None = None,
+) -> list[Finding]:
     """Scan a single source or config file for network security flaws."""
     findings: list[Finding] = []
-    rel_path = str(file_path.relative_to(base_dir))
+    if not file_path.is_file():
+        return findings
+    try:
+        rel_path = str(file_path.relative_to(base_dir))
+    except ValueError:
+        rel_path = file_path.name
     ext = file_path.suffix.lower()
 
     if ext not in SCANNABLE_EXTENSIONS or _should_skip(file_path):
@@ -147,10 +159,7 @@ def scan_file_network(file_path: Path, base_dir: Path) -> list[Finding]:
     ):
         return findings
 
-    try:
-        content = file_path.read_text(encoding="utf-8", errors="ignore")
-    except Exception:
-        return findings
+    content = file_path.read_text(encoding="utf-8", errors="ignore")
 
     lines = content.splitlines()
 
@@ -281,10 +290,21 @@ def scan_file_network(file_path: Path, base_dir: Path) -> list[Finding]:
         # 5. Check for SSRF Sinks
         if SSRF_SINK_PATTERN.search(line):
             taint = None
-            if ext == ".py":
-                taint = analyze_taint_in_python(file_path, line_num)
-            elif ext in {".ts", ".tsx", ".js", ".jsx"}:
-                taint = analyze_taint_in_javascript(content, line_num)
+            try:
+                if ext == ".py":
+                    taint = analyze_taint_in_python(file_path, line_num)
+                elif ext in {".ts", ".tsx", ".js", ".jsx"}:
+                    taint = analyze_taint_in_javascript(content, line_num)
+            except Exception as exc:
+                record_file_error(
+                    file_path,
+                    base_dir,
+                    exc,
+                    scanner_name="cry-taint",
+                    errors=errors,
+                    logger=logger,
+                )
+                taint = None
 
             if taint and not taint.is_tainted:
                 pass
@@ -315,26 +335,63 @@ def scan_file_network(file_path: Path, base_dir: Path) -> list[Finding]:
     return findings
 
 
+def scan_file_network(
+    file_path: Path,
+    base_dir: Path,
+    errors: list[str] | None = None,
+) -> list[Finding]:
+    """Scan a single source or config file for network security flaws with error isolation."""
+    try:
+        with active_file_scope(file_path, base_dir):
+            if errors is not None:
+                with file_error_scope(errors, base_dir):
+                    return _scan_file_network_inner(file_path, base_dir, errors=errors)
+            return _scan_file_network_inner(file_path, base_dir, errors=errors)
+    except Exception as exc:
+        record_file_error(
+            file_path,
+            base_dir,
+            exc,
+            scanner_name="cry-network",
+            errors=errors,
+            logger=logger,
+        )
+        return []
+
+
 def scan_network_code_patterns(
     target_dir: Path,
     include_vendor: bool = False,
     stats: ExclusionStats | None = None,
     include_tests_and_docs: bool = False,
+    errors: list[str] | None = None,
 ) -> list[Finding]:
     """Scan all files in directory for network security anti-patterns."""
     findings: list[Finding] = []
 
     if target_dir.is_file():
-        file_findings = scan_file_network(target_dir, target_dir.parent)
-        if not include_tests_and_docs:
-            if is_documentation_file(target_dir):
-                return []
-            if is_test_or_fixture_file(target_dir) or is_build_or_task_file(target_dir):
+        if not include_tests_and_docs and is_documentation_file(target_dir):
+            return []
+        try:
+            file_findings = scan_file_network(target_dir, target_dir.parent, errors=errors)
+            if not include_tests_and_docs and (
+                is_test_or_fixture_file(target_dir) or is_build_or_task_file(target_dir)
+            ):
                 for f in file_findings:
                     f.severity = Severity.LOW
                     if not f.title.startswith("[Test/Build Fixture]"):
                         f.title = f"[Test/Build Fixture] {f.title}"
-        return file_findings
+            return file_findings
+        except Exception as exc:
+            record_file_error(
+                target_dir,
+                target_dir.parent,
+                exc,
+                scanner_name="cry-network",
+                errors=errors,
+                logger=logger,
+            )
+            return []
 
     gitignore = GitIgnoreMatcher(target_dir) if not include_vendor else None
 
@@ -356,15 +413,25 @@ def scan_network_code_patterns(
         if not include_tests_and_docs and is_documentation_file(file_path):
             continue
 
-        file_findings = scan_file_network(file_path, target_dir)
-        if not include_tests_and_docs and (
-            is_test_or_fixture_file(file_path, target_dir) or is_build_or_task_file(file_path)
-        ):
-            for f in file_findings:
-                f.severity = Severity.LOW
-                if not f.title.startswith("[Test/Build Fixture]"):
-                    f.title = f"[Test/Build Fixture] {f.title}"
-        findings.extend(file_findings)
+        try:
+            file_findings = scan_file_network(file_path, target_dir, errors=errors)
+            if not include_tests_and_docs and (
+                is_test_or_fixture_file(file_path, target_dir) or is_build_or_task_file(file_path)
+            ):
+                for f in file_findings:
+                    f.severity = Severity.LOW
+                    if not f.title.startswith("[Test/Build Fixture]"):
+                        f.title = f"[Test/Build Fixture] {f.title}"
+            findings.extend(file_findings)
+        except Exception as exc:
+            record_file_error(
+                file_path,
+                target_dir,
+                exc,
+                scanner_name="cry-network",
+                errors=errors,
+                logger=logger,
+            )
 
     return findings
 
@@ -548,9 +615,18 @@ class NetworkScanner(BaseScanner):
     def is_available(self) -> bool:
         return True
 
-    def scan_file(self, file_path: Path, base_dir: Path) -> list[Finding]:
-        return scan_file_network(file_path, base_dir)
+    def scan_file(
+        self,
+        file_path: Path,
+        base_dir: Path,
+        errors: list[str] | None = None,
+    ) -> list[Finding]:
+        return scan_file_network(file_path, base_dir, errors=errors)
 
-    async def scan(self, target: Path | str) -> list[Finding]:
+    async def scan(
+        self,
+        target: Path | str,
+        errors: list[str] | None = None,
+    ) -> list[Finding]:
         target_path = Path(target).resolve()
-        return scan_network_code_patterns(target_path)
+        return scan_network_code_patterns(target_path, errors=errors)

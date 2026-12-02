@@ -1,13 +1,10 @@
-# TODO: Pin python:3.11-slim to an immutable manifest digest before production builds.
-# Look up the current multi-arch digest via:
-#   docker buildx imagetools inspect python:3.11-slim
-# (or `docker manifest inspect python:3.11-slim`), then set:
-#   FROM python:3.11-slim@sha256:<digest>
-FROM python:3.11-slim
+# Multi-arch OCI index for python:3.11-slim (verified via registry-1.docker.io/v2/library/python/manifests/3.11-slim;
+# re-check with `docker buildx imagetools inspect python:3.11-slim` when updating).
+FROM python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34
 
 LABEL org.opencontainers.image.title="CRY Security Scanner" \
       org.opencontainers.image.description="Open-source security testing platform for indie developers and small teams" \
-      org.opencontainers.image.version="0.5.2"
+      org.opencontainers.image.version="0.5.2.1"
 
 WORKDIR /src
 

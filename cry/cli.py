@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+import logging
+import os
+import sys
+import traceback
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 import typer
 from rich.console import Console
+from typer.core import TyperGroup
 
 from cry.commands.baseline import baseline_app
 from cry.commands.check import _probe_provider_models, run_check, run_version
@@ -22,11 +28,61 @@ from cry.commands.menu import (
 from cry.commands.net import run_net
 from cry.commands.pr_comment import run_pr_comment
 from cry.commands.rules import run_list_rules, run_test_rules
-from cry.commands.scan import is_git_repository_url, is_http_url, run_scan
+from cry.commands.scan import ExitCode, is_git_repository_url, is_http_url, run_scan
+
+logger = logging.getLogger(__name__)
+
+
+def _is_debug_enabled(args: Sequence[str] | None = None) -> bool:
+    """Return True when --debug CLI flag or CRY_DEBUG env var is enabled."""
+    env_flag = os.environ.get("CRY_DEBUG", "").strip().lower()
+    if env_flag in ("1", "true", "yes", "on"):
+        return True
+    return bool(args and "--debug" in args)
+
+
+class CryGroup(TyperGroup):
+    """Top-level command group catching unhandled internal errors with exit code 3."""
+
+    def main(
+        self,
+        args: Sequence[str] | None = None,
+        prog_name: str | None = None,
+        complete_var: str | None = None,
+        standalone_mode: bool = True,
+        windows_expand_args: bool = True,
+        **extra: Any,
+    ) -> Any:
+        arg_list = list(args) if args is not None else sys.argv[1:]
+        debug_enabled = _is_debug_enabled(arg_list)
+        try:
+            return super().main(
+                args=args,
+                prog_name=prog_name,
+                complete_var=complete_var,
+                standalone_mode=standalone_mode,
+                windows_expand_args=windows_expand_args,
+                **extra,
+            )
+        except (typer.Exit, typer.Abort, typer.exceptions.TyperException):
+            raise
+        except Exception as exc:
+            logger.debug("Unhandled internal error in CRY CLI: %s", exc)
+            typer.echo("CRY hit an internal error; run with --debug for details", err=True)
+            if debug_enabled:
+                typer.echo(traceback.format_exc(), err=True)
+            if standalone_mode:
+                sys.exit(ExitCode.ERROR)
+            return ExitCode.ERROR
+
 
 app = typer.Typer(
     name="cry",
-    help="CRY: Open-source code security and triage platform for indie developers and small teams.",
+    cls=CryGroup,
+    help=(
+        "CRY: Open-source code security and triage platform for indie developers and small teams. "
+        "Exit codes: 0=SHIP, 1=FIX_FIRST (with --fail-on warning), 2=DONT_SHIP, 3=tool/config/internal error."
+    ),
     no_args_is_help=False,
 )
 app.add_typer(baseline_app, name="baseline")
@@ -46,8 +102,16 @@ def interactive_menu() -> None:
 
 
 @app.callback(invoke_without_command=True)
-def main(ctx: typer.Context) -> None:
+def main(
+    ctx: typer.Context,
+    debug: bool = typer.Option(
+        False,
+        "--debug",
+        help="Show full traceback when an unexpected internal error occurs (or set CRY_DEBUG=1).",
+    ),
+) -> None:
     """CRY entrypoint: launches interactive menu if no command is specified."""
+    _ = debug
     if ctx.invoked_subcommand is None:
         interactive_menu()
 
@@ -65,14 +129,28 @@ def guide() -> None:
 
 
 @app.command()
-def version() -> None:
+def version(
+    debug: bool = typer.Option(
+        False,
+        "--debug",
+        help="Show full traceback when an unexpected internal error occurs (or set CRY_DEBUG=1).",
+    ),
+) -> None:
     """Print the version of CRY."""
+    _ = debug
     run_version(console)
 
 
 @app.command()
-def check() -> None:
+def check(
+    debug: bool = typer.Option(
+        False,
+        "--debug",
+        help="Show full traceback when an unexpected internal error occurs (or set CRY_DEBUG=1).",
+    ),
+) -> None:
     """Validate configuration, API key presence, provider reachability, and scanner readiness."""
+    _ = debug
     run_check(console)
 
 
@@ -178,8 +256,14 @@ def scan(
         "--changed-only",
         help="Scan only files changed relative to Git ref (pass 'auto', 'main', 'origin/main', etc.)",
     ),
+    debug: bool = typer.Option(
+        False,
+        "--debug",
+        help="Show full traceback when an unexpected internal error occurs (or set CRY_DEBUG=1).",
+    ),
 ) -> None:
     """Scan a codebase, single file, or public Git repo for secrets & vulnerabilities."""
+    _ = debug
     raw_target = _unwrap_param(target, None)
     target_val: str | list[str]
     if raw_target is None:
@@ -342,8 +426,14 @@ def full(
         "--changed-only",
         help="Scan only files changed relative to Git ref (pass 'auto', 'main', 'origin/main', etc.)",
     ),
+    debug: bool = typer.Option(
+        False,
+        "--debug",
+        help="Show full traceback when an unexpected internal error occurs (or set CRY_DEBUG=1).",
+    ),
 ) -> None:
     """Scan the entire project for all vulnerabilities, secrets, dependencies, and configuration flaws."""
+    _ = debug
     no_ai_val = bool(_unwrap_param(no_ai, False))
     include_vendor_val = bool(_unwrap_param(include_vendor, False))
     include_tests_and_docs_val = bool(_unwrap_param(include_tests_and_docs, False))
@@ -549,8 +639,14 @@ def fix(
         "--list-supported",
         help="List rule IDs and code shapes supported by deterministic verified fixes and exit",
     ),
+    debug: bool = typer.Option(
+        False,
+        "--debug",
+        help="Show full traceback when an unexpected internal error occurs (or set CRY_DEBUG=1).",
+    ),
 ) -> None:
     """Interactively preview unified diffs and remediate security flaws in code."""
+    _ = debug
     target_val = str(_unwrap_param(target, "."))
     report_val = _unwrap_param(report, None)
     dry_run_val = bool(_unwrap_param(dry_run, False))
