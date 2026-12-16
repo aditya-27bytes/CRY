@@ -91,9 +91,7 @@ def is_dependency_manifest_file(file_path: Path | str) -> bool:
     name_lower = p.name.lower()
     if name_lower in DEPENDENCY_MANIFEST_EXACT_NAMES:
         return True
-    return name_lower.endswith(".txt") and (
-        name_lower.startswith(("requirements", "constraints"))
-    )
+    return name_lower.endswith(".txt") and (name_lower.startswith(("requirements", "constraints")))
 
 
 # Documentation file detection

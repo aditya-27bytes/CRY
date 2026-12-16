@@ -273,6 +273,12 @@ cry version
 # or: python -m cry version
 ```
 
+Enable the local pre-push guard so `ruff check`, `ruff format --check`, `mypy`, and `pytest` — the exact same checks `.github/workflows/ci.yml` runs — are caught locally before a failing push instead of after it:
+```bash
+git config core.hooksPath githooks
+```
+Skip it for a single push (e.g. a WIP branch) with `git push --no-verify`.
+
 ---
 
 ### 3. Configure AI Engine & Multi-Model Resilience

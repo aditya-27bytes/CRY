@@ -1,0 +1,27 @@
+#!/bin/sh
+# Runs the exact same checks as .github/workflows/ci.yml before allowing a push,
+# so a CI failure on ruff/mypy/pytest is caught locally first instead of after push.
+#
+# Enable once per clone with:
+#   git config core.hooksPath githooks
+#
+# Skip for a single push (e.g. a WIP branch) with:
+#   git push --no-verify
+
+set -e
+
+PYTHON_BIN="${PYTHON:-python}"
+
+echo "[pre-push] ruff check cry tests"
+"$PYTHON_BIN" -m ruff check cry tests
+
+echo "[pre-push] ruff format --check cry tests"
+"$PYTHON_BIN" -m ruff format --check cry tests
+
+echo "[pre-push] mypy cry tests"
+"$PYTHON_BIN" -m mypy cry tests
+
+echo "[pre-push] pytest"
+"$PYTHON_BIN" -m pytest -q
+
+echo "[pre-push] all checks passed"

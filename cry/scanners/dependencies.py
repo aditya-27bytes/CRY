@@ -38,6 +38,7 @@ class VulnEntry:
     description: str
     source: str | None = None
 
+
 # Directories to skip
 SKIP_DIRS: set[str] = {
     ".git",

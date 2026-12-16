@@ -190,10 +190,22 @@ def scan_sensitive_files(
 
 # Base images with an officially ended support/security-update lifecycle.
 EOL_BASE_IMAGES: tuple[tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"^python:2(?:\.\d+)?(?:[\-@]|$)", re.IGNORECASE), "Python 2 (end-of-life since 2020-01-01)"),
-    (re.compile(r"^python:3\.[0-6](?:\.\d+)?(?:[\-@]|$)", re.IGNORECASE), "Python 3.6 or older (end-of-life)"),
-    (re.compile(r"^node:(?:[0-9]|1[0-2])(?:\.\d+)?(?:[\-@]|$)", re.IGNORECASE), "Node.js 12 or older (end-of-life)"),
-    (re.compile(r"^ubuntu:(?:1[0-6])\.04(?:[\-@]|$)", re.IGNORECASE), "Ubuntu 16.04 or older (end-of-life)"),
+    (
+        re.compile(r"^python:2(?:\.\d+)?(?:[\-@]|$)", re.IGNORECASE),
+        "Python 2 (end-of-life since 2020-01-01)",
+    ),
+    (
+        re.compile(r"^python:3\.[0-6](?:\.\d+)?(?:[\-@]|$)", re.IGNORECASE),
+        "Python 3.6 or older (end-of-life)",
+    ),
+    (
+        re.compile(r"^node:(?:[0-9]|1[0-2])(?:\.\d+)?(?:[\-@]|$)", re.IGNORECASE),
+        "Node.js 12 or older (end-of-life)",
+    ),
+    (
+        re.compile(r"^ubuntu:(?:1[0-6])\.04(?:[\-@]|$)", re.IGNORECASE),
+        "Ubuntu 16.04 or older (end-of-life)",
+    ),
     (re.compile(r"^centos:[67](?:\.\d+)?(?:[\-@]|$)", re.IGNORECASE), "CentOS 6/7 (end-of-life)"),
     (re.compile(r"^debian:[789](?:[\-@]|$)", re.IGNORECASE), "Debian 9 or older (end-of-life)"),
 )

@@ -54,9 +54,7 @@ def test_full_scan_runs_sca_without_migration_marker(tmp_path: Path) -> None:
     _write_vulnerable_requirements(target)
 
     runner = CliRunner()
-    result = runner.invoke(
-        app, ["scan", str(target), "--full", "--no-ai", "--fail-on", "never"]
-    )
+    result = runner.invoke(app, ["scan", str(target), "--full", "--no-ai", "--fail-on", "never"])
 
     assert result.exit_code == 0
     assert "Supply-Chain (SCA)" in result.output

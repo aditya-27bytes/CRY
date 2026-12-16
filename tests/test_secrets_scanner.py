@@ -103,7 +103,9 @@ def test_aws_example_key_fixture_is_not_suppressed_by_placeholder_heuristics() -
 def test_realistic_secret_still_flagged_despite_short_repeated_runs(tmp_path: Path) -> None:
     """A realistic-looking secret must still be reported (placeholder heuristics must not overreach)."""
     f = tmp_path / "d.py"
-    f.write_text('aws_secret_access_key = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"\n', encoding="utf-8")
+    f.write_text(
+        'aws_secret_access_key = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"\n', encoding="utf-8"
+    )
     findings = scan_file(f, tmp_path)
     assert len(findings) >= 1
 

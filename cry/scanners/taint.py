@@ -613,8 +613,8 @@ def _process_js_statement(
     )
     if m_destruct:
         fields = [f.strip() for f in m_destruct.group(1).split(",")]
-        for field in fields:
-            field_name = field.split(":")[0].strip()
+        for raw_field in fields:
+            field_name = raw_field.split(":")[0].strip()
             if field_name:
                 tainted_map[field_name] = f"{m_destruct.group(2)}.{field_name}"
                 sanitized_vars.discard(field_name)

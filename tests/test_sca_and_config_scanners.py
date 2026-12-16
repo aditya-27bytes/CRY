@@ -103,9 +103,7 @@ def test_lodash_417_0_and_417_15_are_flagged(tmp_path: Path) -> None:
 def test_lodash_417_21_patched_is_not_flagged(tmp_path: Path) -> None:
     """The patched lodash release must not be flagged."""
     pkg_file = tmp_path / "package.json"
-    pkg_file.write_text(
-        json.dumps({"dependencies": {"lodash": "4.17.21"}}), encoding="utf-8"
-    )
+    pkg_file.write_text(json.dumps({"dependencies": {"lodash": "4.17.21"}}), encoding="utf-8")
     findings = scan_package_json(pkg_file, tmp_path)
     assert not any("lodash" in f.title.lower() for f in findings)
 

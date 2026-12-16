@@ -186,9 +186,7 @@ def test_cli_invalid_format_value_exits_three_and_writes_no_report(tmp_path: Pat
     assert "invalid --format value" in result.output.lower()
     assert not report_path.is_file()
 
-    result_sarifx = runner.invoke(
-        app, ["scan", str(clean_dir), "--no-ai", "--format", "sarifx"]
-    )
+    result_sarifx = runner.invoke(app, ["scan", str(clean_dir), "--no-ai", "--format", "sarifx"])
     assert result_sarifx.exit_code == 3
 
 
