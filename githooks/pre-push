@@ -10,7 +10,24 @@
 
 set -e
 
-PYTHON_BIN="${PYTHON:-python}"
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+
+if [ -n "$PYTHON" ]; then
+    PYTHON_BIN="$PYTHON"
+elif [ -x "$REPO_ROOT/.venv/Scripts/python.exe" ]; then
+    PYTHON_BIN="$REPO_ROOT/.venv/Scripts/python.exe"
+elif [ -x "$REPO_ROOT/.venv/bin/python" ]; then
+    PYTHON_BIN="$REPO_ROOT/.venv/bin/python"
+else
+    PYTHON_BIN="python"
+fi
+
+if ! "$PYTHON_BIN" -m ruff --version >/dev/null 2>&1; then
+    echo "[pre-push] '$PYTHON_BIN' has no ruff installed." >&2
+    echo "[pre-push] Activate your venv, or run: pip install -e \".[dev]\"" >&2
+    echo "[pre-push] Set PYTHON=/path/to/venv/python to point this hook at a specific interpreter." >&2
+    exit 1
+fi
 
 echo "[pre-push] ruff check cry tests"
 "$PYTHON_BIN" -m ruff check cry tests
