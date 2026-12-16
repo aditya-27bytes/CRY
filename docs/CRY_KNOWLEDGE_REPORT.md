@@ -1,16 +1,16 @@
 # CRY Security Platform — Full Project Knowledge Report
 
-**CRY Security Platform (`v0.5.2.1` Baseline + Working-Tree Updates as of 2026-12-16)** — Comprehensive Technical Architecture, Working Mechanics, Complete Rules Catalog, Verified Test Matrix, and Glossary.
+**CRY Security Platform (`v0.5.3`, released 2026-12-16)** — Comprehensive Technical Architecture, Working Mechanics, Complete Rules Catalog, Verified Test Matrix, and Glossary.
 
 > [!NOTE]
-> **Repository State Notice (Committed Baseline vs. Uncommitted Working Tree)**  
-> HEAD on branch `main` is `92d15ca` (`v0.5.2.1` release series). Live metrics and rules documented in this report reflect the full current workspace state on disk (`pytest`: **274 passed**, `ruff check`: **0 issues**, `mypy`: **0 errors across 80 source files**), which includes post-tag uncommitted enhancements in progress, documented under `[Unreleased]` in [CHANGELOG.md](../CHANGELOG.md): `--format` invalid-value exit code `3`, `manifest` exclusion stats category, extended secret placeholder filters, `detect_unscanned_languages()` partial coverage disclosure (`VerdictReport.coverage`), `CRY-LEGACY-PY2` legacy Python 2 detection, `VulnEntry`-cited Maven (`log4j-core`, `spring-webmvc`) & Composer (`phpmailer/phpmailer`) SCA parsers with fixed `lodash` ranges, `EOL_BASE_IMAGES` Dockerfile checks (`CWE-1104`), **and two breaking/stability changes added 2026-12-16**:
+> **`v0.5.3` Release Notice**  
+> `v0.5.3` was cut on 2026-12-16 after manual testing. Live metrics documented in this report (`pytest`: **274 passed**, `ruff check`: **0 issues**, `ruff format --check`: clean, `mypy`: **0 errors across 80 source files**) were verified at release time. See the `[0.5.3]` section in [CHANGELOG.md](../CHANGELOG.md) for the full list; highlights: `--format` invalid-value exit code `3`, `manifest` exclusion stats category, extended secret placeholder filters, `detect_unscanned_languages()` partial coverage disclosure (`VerdictReport.coverage`), `CRY-LEGACY-PY2` legacy Python 2 detection, `VulnEntry`-cited Maven (`log4j-core`, `spring-webmvc`) & Composer (`phpmailer/phpmailer`) SCA parsers with fixed `lodash` ranges, `EOL_BASE_IMAGES` Dockerfile checks (`CWE-1104`), **and two breaking/stability changes**:
 > 1. **Default `cry scan` now runs SCA + Config & Git Audit** (previously `--full`-only) — see §3.2. `--legacy-default` restores the pre-0.5.3 Secrets+SAST-only default (temporary, removed in `v0.6.0`); findings newly surfaced in default mode are title-prefixed `[New in v0.5.3]` for one release cycle.
 > 2. **Fixed a pre-existing Windows legacy-console crash** (`cry/cli.py`): `UnicodeEncodeError` on `cp1252`-incapable emoji in terminal output could crash the process *before* `-o` report export ran, silently losing report files on some Windows terminals. `_make_stdio_encoding_safe()` now reconfigures `sys.stdout`/`sys.stderr` with `errors="replace"` at startup.
 
 | Telemetry Metric | Verified Value (2026-12-16) | Source / Command |
 | --- | --- | --- |
-| Package Version | `0.5.2.1` (Apache-2.0, Python >=3.11) | `pyproject.toml`, `cry/__init__.py` |
+| Package Version | `0.5.3` (Apache-2.0, Python >=3.11) | `pyproject.toml`, `cry/__init__.py` |
 | Core Package Footprint | `51` Python modules + `2` TOML catalogs (`53` files) | `cry/` directory tree |
 | Runtime Dependencies | `6` core packages (`pydantic`, `typer`, `rich`, `openai`, `python-dotenv`, `httpx`) | `pyproject.toml` |
 | Secret Detectors | `36` total (`18` built-in regex + `17` catalog + `1` Shannon entropy fallback >=3.8) | `secrets.py`, `secrets.toml` |
@@ -200,7 +200,7 @@ cry eval --real-apps
 
 ## 4. Complete Rules, Detectors & Security Checks Catalog
 
-Below is the verified inventory of every detection rule, package advisory, hygiene audit, network probe, and deterministic remediation spec currently implemented in the repository (`v0.5.2.1` + working tree).
+Below is the verified inventory of every detection rule, package advisory, hygiene audit, network probe, and deterministic remediation spec currently implemented in the repository (`v0.5.3`).
 
 ### 4.1 Built-In Secret Detection Rules (18 Regex Rules + 1 Entropy Fallback)
 

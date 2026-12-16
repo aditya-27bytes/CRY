@@ -6,7 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [Unreleased]
+## [0.5.3] - 2026-12-16
+
+### Added
+- **Local pre-push CI guard (`githooks/pre-push`)**: Runs the exact same checks `.github/workflows/ci.yml` runs (`ruff check`, `ruff format --check`, `mypy`, `pytest`) before a push leaves the machine. Enable per clone with `git config core.hooksPath githooks`; bypass for one push with `git push --no-verify`. Auto-detects the repo's `.venv` interpreter.
 
 ### Changed
 - **BREAKING: Default `cry scan` scope widened (`cry/commands/scan.py`, `cry/cli.py`)**: Default `cry scan` (without `--full`) now also runs the Dependency/Supply-Chain (SCA) scanner and the Config & Git audit scanner, which previously ran only under `--full`. This closes a false-assurance gap where a plain `cry scan` could return `SHIP` on a project with known-vulnerable dependencies or exposed config/git secrets. The Network/SSRF code-pattern scanner remains `--full`-only (it is the slowest scanner and carries the highest false-positive risk). Findings newly surfaced by this change in default-mode scans are prefixed `[New in v0.5.3]` in their title for one release cycle so existing users notice what changed; the marker is not applied under `--full` (which already ran these scanners before this change).
@@ -22,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Dockerfile end-of-life base image detection (`cry/scanners/config_audit.py`)**: Flags EOL base images (`python:2.x`, `node:<=12`, `ubuntu:14.04/16.04`, `centos:6/7`, `debian:7/8/9`, etc.) in Dockerfiles.
 - **Legacy Python 2 syntax detection (`cry/scanners/sast.py`)**: Flags bare `print`/`exec` statements and `except X, e:` syntax as an informational finding.
 - **Secrets scanner placeholder false positives (`cry/scanners/secrets.py`)**: Added generic `api_key`/`apikey` keyword and repeated-single-character value (`"xxxxxxxxxxxx"`) placeholder detection, without weakening existing fixture-based secret-detection tests.
+- **CI lint failure (`cry/scanners/taint.py`)**: A loop variable named `field` shadowed the `field` imported from `dataclasses` (ruff `F402`), which only surfaces when linting the full `cry`/`tests` tree (not per-file checks) — renamed the loop variable.
 
 ### Security / Data Accuracy
 - **Corrected and audited dependency advisory data (`cry/scanners/dependencies.py`)**: Introduced a `VulnEntry` dataclass carrying an optional `source` advisory URL per entry. Verified against official sources (GHSA/NVD): corrected the Spring4Shell entry's artifact from the incorrect `spring-core` to the actually-affected `spring-webmvc` (GHSA-36p3-wjmg-h94x); corrected PHPMailer's `min_safe` from `5.2.18` to `5.2.20` (5.2.18 itself had a follow-on RCE, CVE-2016-10045, GHSA-5f37-gxvh-23v6); **removed** a `symfony/http-kernel` entry whose cited CVE could not be verified against an official source rather than keeping an unconfirmed claim. The 11 pre-existing npm/pip entries predating this dataclass are marked `source=None` (not yet individually re-audited) and are flagged in their finding description as "not yet individually verified for this entry" pending a full audit.

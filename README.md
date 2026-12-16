@@ -3,14 +3,15 @@
 > **"Know if you're safe to ship."**  
 > An open-source application and network security testing & triage platform for indie developers, solo founders, and fast-moving teams. CRY combines multi-engine static scanning, intra-file taint dataflow tracking (Python AST via `ast.NodeVisitor`, JS/TS statement-level pattern matching), zero-dependency declarative rules, BYOM AI model benchmarking, and passive/authorized network footprint discovery to deliver plain-English verdicts (`SHIP`, `FIX_FIRST`, `DONT_SHIP`).
 
-[![Release](https://img.shields.io/badge/release-v0.5.2.1-blueviolet.svg)](CHANGELOG.md)
+[![Release](https://img.shields.io/badge/release-v0.5.3-blueviolet.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/)
 [![Code Style](https://img.shields.io/badge/code%20style-ruff-000000.svg)](https://github.com/astral-sh/ruff)
 [![Type Checked](https://img.shields.io/badge/types-mypy-blue.svg)](http://mypy-lang.org/)
 
 > [!NOTE]
-> ### 🚀 Release v0.5.2.1 Highlights
+> ### 🚀 Release v0.5.3 Highlights
+> - **⚠️ Default `cry scan` Scope Widened (Breaking Change) & Windows Fix (`v0.5.3`)**: Plain `cry scan` now also runs **Supply-Chain (SCA)** and **Config & Git Audit** (previously `--full`-only); pass `--legacy-default` to keep the old Secrets+SAST-only default for one release cycle (removed in `v0.6.0`). Findings newly surfaced by this change are title-prefixed `[New in v0.5.3]`. Also fixed a Windows legacy-console `UnicodeEncodeError` crash that could silently lose `-o` report files.
 > - **Resilience & Integrity Patch (`v0.5.2.1`)**: Restored per-line SAST fallback when Python logical-line tokenization fails (`TabError`, `IndentationError`, `TokenError`, NUL bytes, etc.); isolated per-file failures across all six scanners (`"could not analyze <file>: <ExceptionType>"` surfaced in JSON, terminal, SARIF, and Markdown); global CLI error handler exiting `3` unless `--debug`/`CRY_DEBUG=1`; verified `pyinstaller==6.22.3` sdist SHA-256 and `Dockerfile` `python:3.11-slim` multi-arch `@sha256:...` digest pin.
 > - **Hygiene, Logical Lines & Fix Visibility (`v0.5.2`)**: Added `.dockerignore` and non-root `USER cry` container hardening; pinned `pyinstaller==6.22.3`, runtime deps ([`requirements-build.txt`](requirements-build.txt)), and `.sha256` binary checksums; Python `tokenize` multi-line statement matching & full `yaml.load`/`from yaml import load` coverage; and `cry fix --list-supported` shared with the remediation registry.
 > * **🛡️ Baseline Snapshots & Stable Fingerprints (`cry baseline`)**: Isolate legacy findings from active CI gates via `.cry-baseline.json`. Deterministic SHA-256 fingerprints ensure findings survive line shifts and code movement.
@@ -78,7 +79,7 @@ CRY bridges this gap:
 
 CRY is engineered as an offline-first, modular pipeline with zero external scanner binary dependencies. Every scan isolates per-file exceptions (`cry/scanners/base.py`), assigns whitespace- and path-normalized SHA-256 fingerprints (`cry/fingerprints.py`), filters suppressions/baselines before AI triage, and strictly separates verified AST/token patches from illustrative examples.
 
-![CRY v0.5.2.1 High-Level System Architecture](docs/diagrams/01-system-architecture.svg)
+![CRY v0.5.3 High-Level System Architecture](docs/diagrams/01-system-architecture.svg)
 
 > **[Read the full System Design & Architecture Guide →](docs/ARCHITECTURE.md)** (complete class models, module responsibilities, architectural tradeoffs, and 6 SVG diagrams).
 
@@ -655,7 +656,7 @@ jobs:
           python-version: "3.11"
 
       - name: Run CRY Scan
-        uses: aditya-27bytes/CRY@v0.5.2.1 # TODO: pin to release commit SHA after publishing v0.5.2.1
+        uses: aditya-27bytes/CRY@v0.5.3 # TODO: pin to release commit SHA after publishing v0.5.3
         with:
           ai: "false"
           fail-on: "blocker"
@@ -686,7 +687,7 @@ jobs:
           python-version: "3.11"
 
       - name: Run CRY with AI Triage
-        uses: aditya-27bytes/CRY@v0.5.2.1 # TODO: pin to release commit SHA after publishing v0.5.2.1
+        uses: aditya-27bytes/CRY@v0.5.3 # TODO: pin to release commit SHA after publishing v0.5.3
         with:
           ai: "true"
           model: "llama-3.3-70b-versatile"
@@ -724,7 +725,7 @@ jobs:
           python-version: "3.11"
 
       - name: Run CRY SARIF Export
-        uses: aditya-27bytes/CRY@v0.5.2.1 # TODO: pin to release commit SHA after publishing v0.5.2.1
+        uses: aditya-27bytes/CRY@v0.5.3 # TODO: pin to release commit SHA after publishing v0.5.3
         with:
           ai: "false"
           sarif: "results.sarif"
@@ -746,7 +747,7 @@ Add to your `.pre-commit-config.yaml`:
 ```yaml
 repos:
   - repo: https://github.com/aditya-27bytes/CRY
-    rev: v0.5.2.1
+    rev: v0.5.3
     hooks:
       - id: cry
 ```
@@ -832,6 +833,7 @@ Based on static analysis constraints and observed during the OWASP NodeGoat real
 
 | Version | Release Date | Key Updates & Capabilities |
 | :--- | :--- | :--- |
+| **`v0.5.3`** | 2026-12-16 | **Default Scan Scope Widened (Breaking) & Windows Fix**: Plain `cry scan` now runs Supply-Chain (SCA) and Config & Git Audit by default (previously `--full`-only); `--legacy-default` restores the old Secrets+SAST-only default for one release cycle (removed in `v0.6.0`); newly-surfaced findings are title-prefixed `[New in v0.5.3]`. Fixed a pre-existing Windows legacy-console `UnicodeEncodeError` that could crash the scan before `-o` report export ran. Also: `--format` invalid-value rejection (exit `3`), `manifest` exclusion stats category, `pom.xml`/`composer.json` SCA parsing, Dockerfile EOL base image detection, legacy Python 2 detection, corrected/removed unverifiable dependency advisories (Spring4Shell artifact, PHPMailer safe version, unverifiable `symfony/http-kernel` entry removed), and `githooks/pre-push` running CI's exact checks locally. |
 | **`v0.5.2.1`** | 2026-12-02 | **Tokenizer Fallback, Per-File Error Isolation & Integrity Fixes**: Fixed `TabError`/malformed Python crash in SAST logical-line builder by falling back to per-line matching with warning notes; isolated per-file errors (`could not analyze <file>: <ExceptionType>`) across all six scanners in JSON/terminal/SARIF/Markdown; added top-level CLI error handler (`--debug`/`CRY_DEBUG=1`, exit code `3` vs `1` for `FIX_FIRST`); corrected `pyinstaller-6.22.3.tar.gz` sdist SHA-256 comment + workflow hash validation test; and pinned `Dockerfile` `python:3.11-slim` to verified multi-arch `@sha256:` digest. |
 | **`v0.5.2`** | 2026-11-28 | **Docker/Binary Hygiene, Python Logical Lines & Fix Visibility**: Added `.dockerignore` and non-root `USER cry` container hardening (with digest-pin TODO); pinned `pyinstaller==6.22.3`, `requirements-build.txt`, and `.sha256` checksums in `build-binaries.yml`; Python `tokenize` multi-line statement scanning for existing rules + full `yaml.load`/`from yaml import load` coverage; and `cry fix --list-supported` powered by `VERIFIED_FIX_SPECS`. *(Live GitHub Action/SARIF/PR comment integration and local Docker build remain unverified.)* |
 | **`v0.5.1`** | 2026-11-25 | **Hardening, Safety & Documentation Accuracy**: Verified-only `cry fix` (`cry/remediation.py`) with Python AST undefined-name scope checks, stdlib import validation/auto-insertion, `node --check`, and scanner re-run rollback; example snippets marked `Example (not applicable as-is)` and never auto-written; Python-only AST vs. JS/TS statement-level taint claims; GitHub-aligned SARIF (`cry/v1` without unverified `primaryLocationLineHash`); `--use-baseline` & option validation plus `cry baseline update`/`prune`; SHA-pinned least-privilege CI workflows; [`docs/GITHUB_SETUP.md`](docs/GITHUB_SETUP.md). |

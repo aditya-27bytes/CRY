@@ -4,7 +4,7 @@ FROM python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f44
 
 LABEL org.opencontainers.image.title="CRY Security Scanner" \
       org.opencontainers.image.description="Open-source security testing platform for indie developers and small teams" \
-      org.opencontainers.image.version="0.5.2.1"
+      org.opencontainers.image.version="0.5.3"
 
 WORKDIR /src
 

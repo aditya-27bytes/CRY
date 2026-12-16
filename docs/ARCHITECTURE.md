@@ -1,6 +1,6 @@
-# CRY Security Platform — System Design & Architecture (`v0.5.2.1`)
+# CRY Security Platform — System Design & Architecture (`v0.5.3`)
 
-> **Project:** [CRY](https://github.com/aditya-27bytes/CRY) (`cry-0.5.2.1`, Apache-2.0, Python `>=3.11`)  
+> **Project:** [CRY](https://github.com/aditya-27bytes/CRY) (`cry-0.5.3`, Apache-2.0, Python `>=3.11`)  
 > **Runtime Dependencies:** `pydantic>=2.7.0`, `typer>=0.12.3`, `rich>=13.7.1`, `openai>=1.30.0`, `python-dotenv>=1.0.1`, `httpx>=0.27.0`  
 > **Core Package:** 51 Python modules + 2 embedded TOML rule catalogs across CLI, scanners, rules, taint, triage, remediation, reporters, network security, and evaluation harnesses.
 
@@ -20,7 +20,7 @@ CRY is an application and network security CLI platform built around five delibe
 
 ## 2. High-Level Component Architecture
 
-![CRY v0.5.2.1 High-Level System Architecture](diagrams/01-system-architecture.svg)
+![CRY v0.5.3 High-Level System Architecture](diagrams/01-system-architecture.svg)
 
 <details>
 <summary>Mermaid source — High-Level Component Architecture</summary>
@@ -260,7 +260,7 @@ classDiagram
 | `(no args)` | `run_interactive_menu` | Launches interactive 11-option Rich terminal menu |
 | `cry configure` | `run_configure_wizard` | Generates `.env` for Groq, OpenRouter, Ollama, or custom OpenAI-compatible APIs |
 | `cry guide` | `run_guide` | Displays quickstart cheat sheet and CLI flag reference |
-| `cry version` | `run_version` | Prints `cry.__version__` (`0.5.2.1`) |
+| `cry version` | `run_version` | Prints `cry.__version__` (`0.5.3`) |
 | `cry check` | `run_check` | Probes `/models` on primary/secondary LLM endpoints, checks Privacy Guard state & scanner readiness |
 | `cry scan [targets...]` | `run_scan` | Static & triage scan on file(s), directory, remote Git URL, `'full'`, or `--changed-only` delta |
 | `cry full` | `scan(..., full=True)` | Convenience alias running all 5 static/network audit engines across `.` |
@@ -600,7 +600,7 @@ All four report backends consume `VerdictReport` ([cry/models.py](../cry/models.
 
 ## 11. Architectural Tradeoffs & Known Boundaries
 
-Observed directly from the current implementation (`v0.5.2.1`):
+Observed directly from the current implementation (`v0.5.3`):
 
 1. **Intra-File Scope in SAST & Taint:** `PythonTaintVisitor` tracks assignments and same-file helper calls, and `_analyze_taint_in_javascript_impl` tracks statement-level flows within a 50-line window; neither tracks cross-module call chains across separate files, nor does JS/TS use a full AST parser.
 2. **Module-Level Catalog Caching:** `secrets._CACHED_CATALOG_RULES` and `sast._CACHED_CATALOG_SAST_RULES` cache loaded rules after the first scan within a Python process. This makes multi-file scans fast, though long-lived Python callers modifying `.cryrules.*` mid-process must clear module caches or instantiate `RuleManager` directly.
