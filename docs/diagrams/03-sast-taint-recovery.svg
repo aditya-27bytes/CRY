@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 640" width="1180" height="640" role="img">
+  <defs>
+    <marker id="arrow-muted" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#94a3b8"/></marker>
+    <marker id="arrow-cyan" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#38bdf8"/></marker>
+    <marker id="arrow-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#34d399"/></marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#fbbf24"/></marker>
+    <marker id="arrow-rose" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#fb7185"/></marker>
+    <marker id="arrow-violet" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#a78bfa"/></marker>
+    <marker id="arrow-indigo" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#818cf8"/></marker>
+  </defs>
+  <rect x="1" y="1" width="1178" height="638" rx="14" fill="#0b1120" stroke="#334155" stroke-width="2"/>
+  <rect x="2" y="2" width="1176" height="58" rx="13" fill="#111827"/>
+  <line x1="2" y1="60" x2="1178" y2="60" stroke="#334155" stroke-width="1"/>
+  <text x="24" y="34" fill="#f1f5f9" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="18" font-weight="700">SAST Two-Pass Logical-Line Engine, Tokenizer Recovery &amp; Taint Gates</text>
+  <text x="24" y="51" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12">cry/scanners/sast.py + cry/scanners/taint.py + cry/remediation.py</text>
+  <rect x="24" y="74" width="340" height="270" rx="10" fill="#111827" fill-opacity="0.72" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="1.5" stroke-dasharray="6,4"/>
+  <text x="38" y="94" fill="#38bdf8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" letter-spacing="0.4">1. PYTHON PREPROCESSING</text>
+  <rect x="42" y="108" width="304" height="62" rx="8" fill="#0c2d48" stroke="#38bdf8" stroke-width="1.6"/>
+  <text x="194" y="127.0" text-anchor="middle" fill="#f1f5f9" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">_extract_non_code_lines()</text>
+  <text x="194" y="142.5" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5">ast.parse finds docstrings and</text>
+  <text x="194" y="158.0" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5">multi-line string spans to ignore</text>
+  <rect x="42" y="186" width="304" height="62" rx="8" fill="#0c2d48" stroke="#38bdf8" stroke-width="1.6"/>
+  <text x="194" y="205.0" text-anchor="middle" fill="#f1f5f9" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">_extract_python_yaml_context()</text>
+  <text x="194" y="220.5" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5">Collects yaml module aliases,</text>
+  <text x="194" y="236.0" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5">from yaml import load &amp; SafeLoaders</text>
+  <rect x="42" y="264" width="304" height="64" rx="8" fill="#0c2d48" stroke="#38bdf8" stroke-width="1.6"/>
+  <text x="194" y="284.0" text-anchor="middle" fill="#f1f5f9" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">_detect_python2_syntax()</text>
+  <text x="194" y="299.5" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5">Detects print x, exec x, except X, e</text>
+  <text x="194" y="315.0" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5">Emits INFO rule CRY-LEGACY-PY2</text>
+  <rect x="390" y="74" width="420" height="270" rx="10" fill="#111827" fill-opacity="0.72" stroke="#fbbf24" stroke-opacity="0.55" stroke-width="1.5" stroke-dasharray="6,4"/>
+  <text x="404" y="94" fill="#fbbf24" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" letter-spacing="0.4">2. PYTHON LOGICAL-LINE BUILDER &amp; FALLBACK</text>
+  <rect x="410" y="104" width="380" height="60" rx="8" fill="#0c2d48" stroke="#38bdf8" stroke-width="1.6"/>
+  <text x="600" y="123" text-anchor="middle" fill="#f1f5f9" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">_build_python_logical_statements()</text>
+  <text x="600" y="138" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">tokenize.generate_tokens joins (), [], {}, \ spans</text>
+  <text x="600" y="153" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">Preserves Python 3.12+ f-string adjacency</text>
+  <rect x="410" y="186" width="380" height="54" rx="8" fill="#3b2709" stroke="#fbbf24" stroke-width="1.6"/>
+  <text x="600" y="209" text-anchor="middle" fill="#f1f5f9" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">TokenError / TabError / NUL / UnicodeError?</text>
+  <text x="600" y="224" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">In 3.11+ or any unexpected tokenize Exception</text>
+  <rect x="410" y="276" width="380" height="54" rx="8" fill="#063329" stroke="#34d399" stroke-width="1.6"/>
+  <text x="600" y="292" text-anchor="middle" fill="#f1f5f9" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">_logical_line_fallback() -&gt; notes[]</text>
+  <text x="600" y="307" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">Logs warning, records note, returns [] stmts</text>
+  <text x="600" y="322" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">Never suppresses Pass 1 per-line findings</text>
+  <polyline points="600,164 600,186" fill="none" stroke="#fbbf24" stroke-width="1.8" marker-end="url(#arrow-amber)"/>
+  <polyline points="600,240 600,276" fill="none" stroke="#fbbf24" stroke-width="1.8" marker-end="url(#arrow-amber)"/>
+  <rect x="557" y="247" width="86" height="16" rx="4" fill="#0b1120" stroke="#fbbf24" stroke-opacity="0.45" stroke-width="1"/>
+  <text x="600" y="259" text-anchor="middle" fill="#fbbf24" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600">On any error</text>
+  <rect x="24" y="364" width="786" height="252" rx="10" fill="#111827" fill-opacity="0.72" stroke="#34d399" stroke-opacity="0.55" stroke-width="1.5" stroke-dasharray="6,4"/>
+  <text x="38" y="384" fill="#34d399" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" letter-spacing="0.4">3. DUAL-PASS MATCHING &amp; DEDUPLICATION</text>
+  <rect x="44" y="400" width="350" height="88" rx="8" fill="#063329" stroke="#34d399" stroke-width="1.6"/>
+  <text x="219" y="424.0" text-anchor="middle" fill="#f1f5f9" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">Pass 1: Per-Line Matching</text>
+  <text x="219" y="439.5" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5">Evaluates physical lines not in non_code_lines</text>
+  <text x="219" y="455.0" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5">Preserves exact legacy snippets &amp; fingerprints</text>
+  <text x="219" y="470.5" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5">Defers incomplete lines inside multiline spans</text>
+  <rect x="436" y="400" width="354" height="88" rx="8" fill="#063329" stroke="#34d399" stroke-width="1.6"/>
+  <text x="613" y="424.0" text-anchor="middle" fill="#f1f5f9" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">Pass 2: Logical-Statement Matching (.py)</text>
+  <text x="613" y="439.5" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5">Evaluates multi-line _LogicalStatement joined_text</text>
+  <text x="613" y="455.0" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5">Uses seen_rule_locs &amp; matched_lines_by_rule</text>
+  <text x="613" y="470.5" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5">Never duplicates findings matched in Pass 1</text>
+  <rect x="44" y="512" width="746" height="84" rx="8" fill="#1e214d" stroke="#818cf8" stroke-width="1.6"/>
+  <text x="417" y="534.0" text-anchor="middle" fill="#f1f5f9" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">Semantic Gates &amp; Remediation Tagging (Applied Before Emitting Finding)</text>
+  <text x="417" y="549.5" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5">1. AST YAML gate: verify pickle.load or yaml.load missing SafeLoader / CSafeLoader</text>
+  <text x="417" y="565.0" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5">2. Taint gates: SQLi, Path Traversal, NoSQL ($where / operator), SSRF sinks</text>
+  <text x="417" y="580.5" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5">3. Call remediation.derive_verified_fix() -&gt; mark fix_kind=&#x27;verified&#x27; or &#x27;example&#x27;</text>
+  <polyline points="335,344 335,400" fill="none" stroke="#38bdf8" stroke-width="1.8" marker-end="url(#arrow-cyan)"/>
+  <polyline points="600,330 600,400" fill="none" stroke="#34d399" stroke-width="1.8" marker-end="url(#arrow-emerald)"/>
+  <polyline points="219,488 219,512" fill="none" stroke="#34d399" stroke-width="1.8" marker-end="url(#arrow-emerald)"/>
+  <polyline points="613,488 613,512" fill="none" stroke="#34d399" stroke-width="1.8" marker-end="url(#arrow-emerald)"/>
+  <rect x="834" y="74" width="322" height="542" rx="10" fill="#111827" fill-opacity="0.72" stroke="#a78bfa" stroke-opacity="0.55" stroke-width="1.5" stroke-dasharray="6,4"/>
+  <text x="848" y="94" fill="#a78bfa" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" letter-spacing="0.4">4. INTRA-FILE TAINT ENGINES</text>
+  <rect x="852" y="112" width="286" height="224" rx="8" fill="#261a47" stroke="#a78bfa" stroke-width="1.6"/>
+  <text x="995" y="173.0" text-anchor="middle" fill="#f1f5f9" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">Python: PythonTaintVisitor</text>
+  <text x="995" y="188.5" text-anchor="middle" fill="#a78bfa" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5">cry/scanners/taint.py (ast.NodeVisitor)</text>
+  <text x="995" y="204.0" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5">Tracks Assign, AnnAssign, container</text>
+  <text x="995" y="219.5" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5">mutations, allowlist/guard assertions,</text>
+  <text x="995" y="235.0" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5">and same-file helper return values.</text>
+  <text x="995" y="250.5" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5">Outputs confidence 0.15 (const),</text>
+  <text x="995" y="266.0" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5">0.20 (sanitized), or 0.98-0.99 (tainted).</text>
+  <text x="995" y="281.5" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5">Fallback to file_error_scope on crash.</text>
+  <rect x="852" y="358" width="286" height="236" rx="8" fill="#261a47" stroke="#a78bfa" stroke-width="1.6"/>
+  <text x="995" y="425.0" text-anchor="middle" fill="#f1f5f9" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">JS / TS: Statement Dataflow</text>
+  <text x="995" y="440.5" text-anchor="middle" fill="#a78bfa" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace" font-size="10.5">_analyze_taint_in_javascript_impl()</text>
+  <text x="995" y="456.0" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5">50-line lookback + same-line split on &#x27;;&#x27;</text>
+  <text x="995" y="471.5" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5">(respecting quotes and template literals).</text>
+  <text x="995" y="487.0" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5">Tracks req.(query|params|body),</text>
+  <text x="995" y="502.5" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5">destructuring, property writes, and</text>
+  <text x="995" y="518.0" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5">DOMPurify / parseInt / validator sanitizers.</text>
+  <text x="995" y="533.5" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5">Confidence 0.96-0.98 when tainted.</text>
+  <polyline points="834,554 790,554" fill="none" stroke="#a78bfa" stroke-width="1.8" marker-end="url(#arrow-violet)"/>
+</svg>

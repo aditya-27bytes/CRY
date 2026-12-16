@@ -60,6 +60,54 @@ def test_redacts_secrets_in_snippet() -> None:
         assert "..." in snippet
 
 
+def test_placeholder_api_key_not_flagged(tmp_path: Path) -> None:
+    """Regression: 'your_api_key_here' and '<YOUR_API_KEY>' must not be reported as secrets."""
+    f1 = tmp_path / "a.py"
+    f1.write_text('API_KEY = "your_api_key_here"\n', encoding="utf-8")
+    assert scan_file(f1, tmp_path) == []
+
+    f2 = tmp_path / "b.py"
+    f2.write_text('API_KEY = "<YOUR_API_KEY>"\n', encoding="utf-8")
+    assert scan_file(f2, tmp_path) == []
+
+
+def test_placeholder_repeated_character_not_flagged(tmp_path: Path) -> None:
+    """Regression: a value made of one repeated character (e.g. 'xxxxxxxxxxxx') is a placeholder."""
+    f = tmp_path / "c.py"
+    f.write_text('SECRET = "xxxxxxxxxxxx"\n', encoding="utf-8")
+    assert scan_file(f, tmp_path) == []
+
+
+def test_template_placeholder_syntax_not_flagged(tmp_path: Path) -> None:
+    """${API_KEY} and {{ api_key }} template placeholders must not be reported as secrets."""
+    f1 = tmp_path / "a.py"
+    f1.write_text('API_KEY = "${API_KEY}"\n', encoding="utf-8")
+    assert scan_file(f1, tmp_path) == []
+
+    f2 = tmp_path / "b.py"
+    f2.write_text('API_KEY = "{{ api_key }}"\n', encoding="utf-8")
+    assert scan_file(f2, tmp_path) == []
+
+
+def test_aws_example_key_fixture_is_not_suppressed_by_placeholder_heuristics() -> None:
+    """Near-miss guard: the canonical AWS-docs 'EXAMPLE' key must still be reported.
+
+    Placeholder suppression must never become a blanket 'example' substring match —
+    it would silently swallow this real, committed test fixture.
+    """
+    findings = scan_file(FIXTURES_DIR / "vulnerable_app.py", FIXTURES_DIR)
+    aws_findings = [f for f in findings if "AWS" in f.title]
+    assert len(aws_findings) >= 1
+
+
+def test_realistic_secret_still_flagged_despite_short_repeated_runs(tmp_path: Path) -> None:
+    """A realistic-looking secret must still be reported (placeholder heuristics must not overreach)."""
+    f = tmp_path / "d.py"
+    f.write_text('aws_secret_access_key = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"\n', encoding="utf-8")
+    findings = scan_file(f, tmp_path)
+    assert len(findings) >= 1
+
+
 def test_scan_directory_returns_findings() -> None:
     """Scanning the fixtures directory should return multiple findings."""
     findings = scan_directory(FIXTURES_DIR)

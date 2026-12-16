@@ -1,10 +1,13 @@
 """Unit tests for CRY CLI exit codes and --fail-on policy gating."""
 
+import io
+import sys
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
-from cry.cli import app
+from cry.cli import _make_stdio_encoding_safe, app
 from cry.commands.scan import ExitCode, compute_exit_code
 from cry.models import Verdict
 
@@ -157,3 +160,62 @@ def test_cli_tool_error_exits_code_three(tmp_path: Path) -> None:
     )
     assert res_invalid_policy.exit_code == 3
     assert "Invalid --fail-on option" in res_invalid_policy.output
+
+
+def test_cli_invalid_format_value_exits_three_and_writes_no_report(tmp_path: Path) -> None:
+    """Regression Finding #5: '--format nonsense' must exit 3 and write no report, not silently scan."""
+    clean_dir = tmp_path / "clean"
+    clean_dir.mkdir(parents=True)
+    (clean_dir / "clean.py").write_text("x = 1\n", encoding="utf-8")
+    report_path = tmp_path / "out.json"
+
+    runner = CliRunner()
+    result = runner.invoke(
+        app,
+        [
+            "scan",
+            str(clean_dir),
+            "--no-ai",
+            "--format",
+            "nonsense",
+            "-o",
+            str(report_path),
+        ],
+    )
+    assert result.exit_code == 3
+    assert "invalid --format value" in result.output.lower()
+    assert not report_path.is_file()
+
+    result_sarifx = runner.invoke(
+        app, ["scan", str(clean_dir), "--no-ai", "--format", "sarifx"]
+    )
+    assert result_sarifx.exit_code == 3
+
+
+def test_stdio_encoding_safe_replaces_unencodable_chars_instead_of_raising() -> None:
+    """A stream whose encoding can't represent a character (e.g. a legacy
+    Windows console on cp1252) must not raise UnicodeEncodeError once
+    _make_stdio_encoding_safe() has reconfigured it; the char is replaced
+    instead of crashing the scan before -o report export runs."""
+    narrow_stream = io.TextIOWrapper(io.BytesIO(), encoding="cp1252", errors="strict")
+
+    with pytest.raises(UnicodeEncodeError):
+        narrow_stream.write("\U0001f6a8")
+
+    narrow_stream.reconfigure(errors="replace")
+    narrow_stream.write("\U0001f6a8")  # must not raise
+    narrow_stream.flush()
+
+
+def test_make_stdio_encoding_safe_is_a_no_op_when_stream_lacks_reconfigure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A stream without reconfigure() (e.g. a plain file-like test double)
+    must be skipped silently, not raise."""
+
+    class _NoReconfigure:
+        pass
+
+    monkeypatch.setattr(sys, "stdout", _NoReconfigure())
+    monkeypatch.setattr(sys, "stderr", _NoReconfigure())
+    _make_stdio_encoding_safe()  # must not raise

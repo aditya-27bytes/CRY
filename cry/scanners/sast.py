@@ -79,6 +79,59 @@ SCANNABLE_EXTENSIONS: set[str] = {
 }
 
 # ---------------------------------------------------------------------------
+# Common source-code languages CRY's SAST/taint engine does not statically
+# analyze, used only to disclose partial coverage (see detect_unscanned_languages).
+# ---------------------------------------------------------------------------
+UNSUPPORTED_SOURCE_LANGUAGES: dict[str, str] = {
+    ".php": "PHP",
+    ".java": "Java",
+    ".rb": "Ruby",
+    ".go": "Go",
+    ".cs": "C#",
+    ".cpp": "C++",
+    ".cc": "C++",
+    ".c": "C",
+    ".kt": "Kotlin",
+    ".kts": "Kotlin",
+    ".swift": "Swift",
+    ".rs": "Rust",
+    ".scala": "Scala",
+}
+
+
+def detect_unscanned_languages(target_dir: Path, include_vendor: bool = False) -> set[str]:
+    """Detect languages present in target_dir that CRY's SAST engine cannot analyze.
+
+    Returns an empty set unless the project has zero files in a scannable
+    language (.py/.js/.ts/...), since that's the case where a plain SHIP
+    verdict would be misleading: CRY ran, but checked nothing meaningful.
+    """
+    if not target_dir.is_dir():
+        return set()
+
+    gitignore = GitIgnoreMatcher(target_dir) if not include_vendor else None
+    found_scannable = False
+    found_unsupported: set[str] = set()
+
+    for file_path in target_dir.rglob("*"):
+        if not file_path.is_file():
+            continue
+        decision = should_skip_path(
+            file_path, target_dir, include_vendor=include_vendor, gitignore=gitignore
+        )
+        if decision.skip:
+            continue
+        ext = file_path.suffix.lower()
+        if ext in SCANNABLE_EXTENSIONS:
+            found_scannable = True
+            break
+        if ext in UNSUPPORTED_SOURCE_LANGUAGES:
+            found_unsupported.add(UNSUPPORTED_SOURCE_LANGUAGES[ext])
+
+    return set() if found_scannable else found_unsupported
+
+
+# ---------------------------------------------------------------------------
 # Directories to skip (same as secrets scanner)
 # ---------------------------------------------------------------------------
 SKIP_DIRS: set[str] = {
@@ -1219,6 +1272,28 @@ def _evaluate_text_against_rules(
                 break
 
 
+# ---------------------------------------------------------------------------
+# Legacy Python 2 syntax detection (unambiguous Python-2-only constructs that
+# are a SyntaxError under Python 3; flagged for runtime/legacy awareness).
+# ---------------------------------------------------------------------------
+_PYTHON2_SYNTAX_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"^\s*print\s+[^(=\s]"),
+    re.compile(r"^\s*exec\s+[^(=\s]"),
+    re.compile(r"^\s*except\s+[\w.]+\s*,\s*\w+\s*:"),
+)
+
+
+def _detect_python2_syntax(lines: list[str]) -> int | None:
+    """Return the 1-indexed line number of the first classic Python-2-only construct, if any."""
+    for line_num, line in enumerate(lines, start=1):
+        if line.strip().startswith("#"):
+            continue
+        for pattern in _PYTHON2_SYNTAX_PATTERNS:
+            if pattern.search(line):
+                return line_num
+    return None
+
+
 def _scan_file_inner(
     file_path: Path,
     base_dir: Path,
@@ -1259,6 +1334,30 @@ def _scan_file_inner(
             relative_path=relative_path,
             notes=notes,
         )
+        py2_line = _detect_python2_syntax(lines)
+        if py2_line is not None:
+            findings.append(
+                Finding(
+                    id=f"sast-{uuid.uuid4().hex[:12]}",
+                    tool="cry-sast",
+                    rule_id="CRY-LEGACY-PY2",
+                    title="Legacy Python 2 Syntax Detected",
+                    description=(
+                        "This file uses Python 2-only syntax (e.g. a bare `print`/`exec` "
+                        "statement or an `except Exception, e:` clause). Python 2 reached "
+                        "end-of-life in January 2020; AST-based taint analysis is degraded to "
+                        "per-line regex matching for this file."
+                    ),
+                    category=Category.OTHER,
+                    severity=Severity.INFO,
+                    file_path=relative_path,
+                    line_start=py2_line,
+                    line_end=py2_line,
+                    code_snippet=lines[py2_line - 1].strip()[:200],
+                    fix_hint="Migrate this file to Python 3 syntax (e.g. `2to3` or manual porting).",
+                    raw_evidence=lines[py2_line - 1].strip(),
+                )
+            )
 
     seen_rule_locs: set[tuple[str, str, int]] = set()
     matched_lines_by_rule: dict[tuple[str, str], set[int]] = {}

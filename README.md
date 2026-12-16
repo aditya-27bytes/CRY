@@ -34,7 +34,7 @@ CRY bridges this gap:
    - **Declarative & Built-In Rules**: `35` catalog rules reported by `cry rules --count` (`17` secret patterns in `cry/rules/catalog/secrets.toml`, `18` SAST patterns in `cry/rules/catalog/sast.toml`), plus `18` built-in secret signatures + Shannon entropy analysis and `15` built-in SAST rules (`SAST_RULES` / `SECRET_RULES` in `cry/scanners/`). Provider documentation links are annotated in `secrets.toml` where applicable.
    - **SAST Vulnerability Scanning**: SQL injection, command injection, dynamic `eval()`, path traversal, prototype pollution, broken crypto, insecure deserialization, Flask/Jinja2 SSTI, Prisma raw queries (`$queryRawUnsafe`), disabled JWT verification, CORS reflection with credentials, and Vue `v-html` XSS.
    - **AI-Application Security**: Pattern detection of prompt concatenation (`CWE-1427`), excessive agency in agent tools (`CWE-1426`), unvalidated LLM output to execution sinks (`eval`/`exec`/`subprocess`), RAG file injection, and frontend AI token exposures.
-   - **Supply-Chain SCA**: Dependency manifest auditing (`package.json`, `requirements.txt`) flagging malicious lifecycle scripts and vulnerable packages.
+   - **Supply-Chain SCA**: Dependency manifest auditing (`package.json`, `*requirements*.txt`, `pom.xml`, `composer.json`) flagging malicious lifecycle scripts and vulnerable packages.
    - **Config & Git Hygiene**: Unprotected `.env` files, `.gitignore` coverage gaps, exposed Docker sockets, and debug mode leaks.
    - **Network & SSRF Intelligence**: Detection of Server-Side Request Forgery sinks, Cloud Metadata leaks (AWS/GCP/Azure IMDS `169.254.169.254`), and cleartext HTTP APIs.
 
@@ -70,7 +70,46 @@ CRY bridges this gap:
 
 8. **Multi-Model Resilience & Strict Privacy Guard**:
    - Graceful fallback across primary and secondary backup LLM providers when API rate limits (HTTP 429) or transient provider outages occur during triage.
-   - **Privacy Guard Guarantee**: Prevents code targeted at local models (`localhost`, `127.0.0.1`, `ollama`) from ever failing over to remote cloud APIs.
+   - **Privacy Guard Guarantee**: Prevents code targeted at local inference endpoints (`localhost`, `127.0.0.1`, `::1`, or private RFC-1918/loopback IPs such as local Ollama/vLLM) from ever failing over to remote cloud APIs.
+
+---
+
+## 🏗️ System Architecture & Design
+
+CRY is engineered as an offline-first, modular pipeline with zero external scanner binary dependencies. Every scan isolates per-file exceptions (`cry/scanners/base.py`), assigns whitespace- and path-normalized SHA-256 fingerprints (`cry/fingerprints.py`), filters suppressions/baselines before AI triage, and strictly separates verified AST/token patches from illustrative examples.
+
+![CRY v0.5.2.1 High-Level System Architecture](docs/diagrams/01-system-architecture.svg)
+
+> **[Read the full System Design & Architecture Guide →](docs/ARCHITECTURE.md)** (complete class models, module responsibilities, architectural tradeoffs, and 6 SVG diagrams).
+
+### Core Layers & Deep-Dive Diagrams
+
+| Layer | Modules & Responsibilities | Detailed Diagram |
+| :--- | :--- | :--- |
+| **CLI & Exit Contract** | [`cry/cli.py`](cry/cli.py) (`CryGroup` global boundary exiting `3` on internal errors unless `--debug`/`CRY_DEBUG=1`), [`cry/commands/scan.py`](cry/commands/scan.py) | [End-to-End `cry scan` Pipeline](docs/diagrams/02-scan-dataflow.svg) |
+| **Discovery & Scope** | [`cry/exclusions.py`](cry/exclusions.py) (`.cryignore`, `.gitignore`, vendor/lockfile & 64 KB minification heuristics), [`cry/git_diff.py`](cry/git_diff.py) (`--changed-only`) | [High-Level System Architecture](docs/diagrams/01-system-architecture.svg) |
+| **Static, Logical-Line & Taint Engines** | [`cry/scanners/`](cry/scanners/) (`secrets`, `sast` 2-pass logical lines + tokenizer error fallback, Python AST & JS statement `taint`, `dependencies`, `config_audit`), [`cry/rules/`](cry/rules/manager.py) (`35` catalog rules + `.cryrules.*`) | [SAST 2-Pass, Recovery & Taint](docs/diagrams/03-sast-taint-recovery.svg) |
+| **Identity & Governance** | [`cry/fingerprints.py`](cry/fingerprints.py) (SHA-256 + occurrence index), [`cry/suppressions.py`](cry/suppressions.py) (`cry-ignore` with mandatory `reason:`), [`cry/baseline.py`](cry/baseline.py) (`.cry-baseline.json`) | [End-to-End `cry scan` Pipeline](docs/diagrams/02-scan-dataflow.svg) |
+| **Network & Anti-SSRF Gates** | [`cry/network_ip.py`](cry/network_ip.py), [`cry/network_auth.py`](cry/network_auth.py), [`cry/scanners/network_probe.py`](cry/scanners/network_probe.py) (passive footprint, proof-of-control, IMDS hard block, DNS rebinding defense, audit log) | [Passive Footprint & Anti-SSRF Gates](docs/diagrams/04-network-anti-ssrf.svg) |
+| **AI Triage & Privacy Guard** | [`cry/triage/`](cry/triage/engine.py) (Smart Hybrid Router, `ContextGraph` enrichment, `LLMClient` candidate failover, `_secondary_active` circuit breaker, offline heuristic fallback) | [Triage Failover & Privacy Guard](docs/diagrams/05-triage-failover-privacy.svg) |
+| **Verified Remediation** | [`cry/remediation.py`](cry/remediation.py) (`VERIFIED_FIX_SPECS`), [`cry/commands/fix.py`](cry/commands/fix.py) (AST scope/stdlib import checks, `node --check`, re-scan rollback) | [Verified Remediation & Rollback](docs/diagrams/06-verified-remediation.svg) |
+| **Reporters & CI Feedback** | [`cry/reporters/`](cry/reporters/) (`terminal`, `json_reporter`, `markdown`, `sarif` 2.1.0 with `fileErrors` & secret masking), [`cry/commands/pr_comment.py`](cry/commands/pr_comment.py) (`$GITHUB_STEP_SUMMARY` fallback) | [High-Level System Architecture](docs/diagrams/01-system-architecture.svg) |
+
+<details>
+<summary>View End-to-End <code>cry scan</code> Pipeline Diagram</summary>
+
+![End-to-End cry scan Pipeline and CI Exit Code Contract](docs/diagrams/02-scan-dataflow.svg)
+
+</details>
+
+### Architecture & Operations Docs
+
+- **[docs/CRY_KNOWLEDGE_REPORT.md](docs/CRY_KNOWLEDGE_REPORT.md)** ([Word `.docx`](docs/CRY_KNOWLEDGE_REPORT.docx)) — Complete project knowledge report with embedded architecture diagrams, system design, operational flows, full rule catalogs, verified test matrix, benchmark breakdowns, and glossary.
+- **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — Detailed system design, Pydantic domain models, sequence flows, resilience boundaries, evaluation harnesses, and packaging layout.
+- **[docs/NETWORK.md](docs/NETWORK.md)** — Target ownership verification (`--authorize`), DNS rebinding defense, and active probing policies.
+- **[docs/MODELS.md](docs/MODELS.md)** — BYOM model setup, failover configuration, and Privacy Guard isolation.
+- **[docs/GITHUB_SETUP.md](docs/GITHUB_SETUP.md)** — Live GitHub Actions, SARIF upload, and PR comment verification checklist.
+- **[BENCHMARK.md](BENCHMARK.md)** — Synthetic and OWASP NodeGoat benchmark results and methodology.
 
 ---
 
@@ -300,13 +339,20 @@ cry
 Features an interactive terminal menu to scan code, run configuration checks, execute benchmarks, configure LLMs, and inspect rules.
 
 ### 2. Full Project Audit (All 5 Scanner Engines)
-Scans the entire project end-to-end across **Secrets**, **SAST**, **Supply-Chain Dependencies (SCA)**, **Configuration & Git Hygiene**, and **Network & SSRF Security**:
+
+> [!NOTE]
+> **As of `v0.5.3`, plain `cry scan` (no flags) already runs 4 of the 5 engines** — **Secrets**, **SAST**, **Supply-Chain Dependencies (SCA)**, and **Configuration & Git Hygiene**. Only the **Network & SSRF** code-pattern scanner (the slowest engine, with the highest false-positive rate) is gated behind `--full`. Findings that a plain `cry scan` surfaces for the first time because of this change are prefixed `[New in v0.5.3]` in their title for one release cycle. To restore the old pre-0.5.3 default (Secrets + SAST only), pass `--legacy-default` (temporary, removed in `v0.6.0`).
+
+`cry full` adds the Network & SSRF engine on top of the default scan, for a complete end-to-end audit across all 5 engines:
 ```bash
-# Deep full-project audit:
+# Deep full-project audit (adds Network & SSRF on top of the default 4 engines):
 cry full
 
 # Or equivalent alias:
 cry scan full
+
+# Restore pre-0.5.3 default scope (Secrets + SAST only):
+cry scan --legacy-default
 
 # Run offline without LLM:
 cry full --no-ai
@@ -343,6 +389,7 @@ cry net . -m NET_REPORT.md
 ### 4. Scan Codebases & Single Files
 ```bash
 # Scan current directory with intelligent defaults (auto-skips vendor, minified, and gitignored files):
+# Runs Secrets + SAST + Supply-Chain (SCA) + Config & Git by default since v0.5.3; add --full for Network/SSRF too.
 cry scan
 
 # Scan specific local path:
@@ -728,7 +775,7 @@ See [BENCHMARK.md](BENCHMARK.md) for full execution logs, methodology, and versi
 ## 🧪 Running Automated Tests
 
 ```bash
-# Run full pytest test suite
+# Run full pytest test suite (27 test files, 247 test cases)
 pytest -v
 
 # Run linter, formatting check, and static type checker
@@ -756,7 +803,8 @@ Based on static analysis constraints and observed during the OWASP NodeGoat real
 ### 2. Languages Actually Supported
 * **Python (`.py`)**: Intra-file AST taint analysis (`ast.NodeVisitor`), syntax validation, and regex/catalog SAST rules evaluated on both physical lines and `tokenize`-joined logical statements (existing rules only).
 * **JavaScript & TypeScript (`.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`, `.vue`)**: Statement-level taint pattern matching (not AST parser-based) and line-based regex/catalog SAST rules.
-* **Pattern & Manifest Auditing**: **JSON**, **YAML**, **TOML**, **Dockerfile**, `package.json`, `requirements.txt`.
+* **Pattern & Manifest Auditing**: **JSON**, **YAML**, **TOML**, **Dockerfile** (`FROM`/`ENV`), **Docker Compose** (`docker-compose*.yml`/`.yaml`), `package.json`, `*requirements*.txt`, `pom.xml`, `composer.json`.
+* **Partial Coverage Disclosure**: If a project contains no statically analyzed Python/JS/TS files, `detect_unscanned_languages()` records detected unsupported source extensions in `VerdictReport.coverage` (`coverage.partial = True`) instead of silently reporting clean coverage.
 * **Plaintext Secret Scanning**: UTF-8 text files across the repository (excluding binary files, vendor directories, and minified bundles unless `--include-vendor` is passed).
 
 ### 3. Active Network Scanning Authorization Gate

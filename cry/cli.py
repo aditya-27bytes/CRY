@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import sys
@@ -31,6 +32,21 @@ from cry.commands.rules import run_list_rules, run_test_rules
 from cry.commands.scan import ExitCode, is_git_repository_url, is_http_url, run_scan
 
 logger = logging.getLogger(__name__)
+
+
+def _make_stdio_encoding_safe() -> None:
+    """Prevent UnicodeEncodeError crashes on legacy Windows consoles (cp1252)
+    that can't render emoji/unicode in finding titles, by replacing
+    unencodable characters instead of raising.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            with contextlib.suppress(ValueError, OSError):
+                reconfigure(errors="replace")
+
+
+_make_stdio_encoding_safe()
 
 
 def _is_debug_enabled(args: Sequence[str] | None = None) -> bool:
@@ -164,7 +180,18 @@ def scan(
         False,
         "--full",
         "-f",
-        help="Perform a comprehensive full-project audit across Secrets, SAST, Supply-Chain (SCA), and Configs",
+        help=(
+            "Also run the Network/SSRF code-pattern scanner "
+            "(Secrets, SAST, Supply-Chain (SCA), and Config/Git audit run by default since v0.5.3)"
+        ),
+    ),
+    legacy_default: bool = typer.Option(
+        False,
+        "--legacy-default",
+        help=(
+            "Restore the pre-0.5.3 default: only run Secrets + SAST (skip SCA and Config/Git "
+            "audit unless --full is also passed). Temporary migration flag, removed in v0.6.0."
+        ),
     ),
     no_ai: bool = typer.Option(
         False,
@@ -278,6 +305,7 @@ def scan(
     else:
         target_val = str(raw_target)
     full_val = bool(_unwrap_param(full, False))
+    legacy_default_val = bool(_unwrap_param(legacy_default, False))
     no_ai_val = bool(_unwrap_param(no_ai, False))
     include_vendor_val = bool(_unwrap_param(include_vendor, False))
     include_tests_and_docs_val = bool(_unwrap_param(include_tests_and_docs, False))
@@ -298,6 +326,13 @@ def scan(
 
     # Resolve output formats and paths
     fmt_lower = (format_val or "").strip().lower()
+    if fmt_lower and fmt_lower not in ("sarif", "json", "markdown", "md"):
+        typer.echo(
+            f"Error: invalid --format value '{format_val}'. "
+            "Expected one of: sarif, json, markdown, md.",
+            err=True,
+        )
+        raise typer.Exit(code=ExitCode.ERROR)
     sarif_output_val = sarif_val
     if json_output_val:
         if fmt_lower == "sarif" or json_output_val.suffix.lower() == ".sarif":
@@ -330,6 +365,7 @@ def scan(
         sarif_output=sarif_output_val,
         ci=ci_val,
         changed_only=changed_only_val,
+        legacy_default=legacy_default_val,
     )
     raise typer.Exit(code=exit_code)
 

@@ -6,6 +6,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### Changed
+- **BREAKING: Default `cry scan` scope widened (`cry/commands/scan.py`, `cry/cli.py`)**: Default `cry scan` (without `--full`) now also runs the Dependency/Supply-Chain (SCA) scanner and the Config & Git audit scanner, which previously ran only under `--full`. This closes a false-assurance gap where a plain `cry scan` could return `SHIP` on a project with known-vulnerable dependencies or exposed config/git secrets. The Network/SSRF code-pattern scanner remains `--full`-only (it is the slowest scanner and carries the highest false-positive risk). Findings newly surfaced by this change in default-mode scans are prefixed `[New in v0.5.3]` in their title for one release cycle so existing users notice what changed; the marker is not applied under `--full` (which already ran these scanners before this change).
+  - **Migration path**: pass `--legacy-default` to restore the pre-0.5.3 default (Secrets + SAST only). This flag is temporary and will be removed in `v0.6.0`.
+  - The startup banner now shows one of three distinct engine lines depending on mode (full / legacy-default / new default) so the active scan scope is always visible.
+
+### Fixed
+- **Windows legacy-console crash before report export (`cry/cli.py`)**: Fixed an unhandled `UnicodeEncodeError` (`cp1252` can't encode emoji such as `🚨`/`✓`/`⚠` used in terminal output) that could crash the process while printing the verdict panel — before `-o` JSON/Markdown/SARIF export ran — silently losing the report file on some Windows terminals. `sys.stdout`/`sys.stderr` are now reconfigured at startup to replace unencodable characters instead of raising.
+- **`lodash` vulnerable-version regex gap (`cry/scanners/dependencies.py`)**: The regex previously missed `4.17.0`–`4.17.20`; corrected to flag the full vulnerable range up to the actual patched version `4.17.21`.
+- **Unsupported-language silent `SHIP` (`cry/scanners/sast.py`, `cry/commands/scan.py`, `cry/models.py`)**: A project containing only unsupported source languages (PHP, Java, Ruby, Go, C#, C/C++, Kotlin, Swift, Rust, Scala) previously scanned clean and returned `SHIP` with no indication that nothing was actually analyzed. Added `detect_unscanned_languages()` and a `coverage` field on `VerdictReport`; terminal and JSON output now report partial coverage explicitly.
+- **`requirements.txt`/manifest files miscounted as "docs" in exclusion stats (`cry/exclusions.py`, `cry/scanners/secrets.py`)**: Added `is_dependency_manifest_file()` so manifest files are recorded under their own `manifest` skip-reason instead of being misleadingly counted as documentation.
+- **Maven/Composer manifest parsing (`cry/scanners/dependencies.py`)**: Added `pom.xml` and `composer.json` parsing (previously only `package.json`/`requirements.txt` were scanned for vulnerable pinned versions).
+- **Dockerfile end-of-life base image detection (`cry/scanners/config_audit.py`)**: Flags EOL base images (`python:2.x`, `node:<=12`, `ubuntu:14.04/16.04`, `centos:6/7`, `debian:7/8/9`, etc.) in Dockerfiles.
+- **Legacy Python 2 syntax detection (`cry/scanners/sast.py`)**: Flags bare `print`/`exec` statements and `except X, e:` syntax as an informational finding.
+- **Secrets scanner placeholder false positives (`cry/scanners/secrets.py`)**: Added generic `api_key`/`apikey` keyword and repeated-single-character value (`"xxxxxxxxxxxx"`) placeholder detection, without weakening existing fixture-based secret-detection tests.
+
+### Security / Data Accuracy
+- **Corrected and audited dependency advisory data (`cry/scanners/dependencies.py`)**: Introduced a `VulnEntry` dataclass carrying an optional `source` advisory URL per entry. Verified against official sources (GHSA/NVD): corrected the Spring4Shell entry's artifact from the incorrect `spring-core` to the actually-affected `spring-webmvc` (GHSA-36p3-wjmg-h94x); corrected PHPMailer's `min_safe` from `5.2.18` to `5.2.20` (5.2.18 itself had a follow-on RCE, CVE-2016-10045, GHSA-5f37-gxvh-23v6); **removed** a `symfony/http-kernel` entry whose cited CVE could not be verified against an official source rather than keeping an unconfirmed claim. The 11 pre-existing npm/pip entries predating this dataclass are marked `source=None` (not yet individually re-audited) and are flagged in their finding description as "not yet individually verified for this entry" pending a full audit.
+
+---
+
 ## [0.5.2.1] - 2026-12-02
 
 ### Fixed

@@ -12,7 +12,7 @@ from typer.testing import CliRunner
 from cry.cli import app
 from cry.models import Category, Severity
 from cry.scanners import sast as sast_module
-from cry.scanners.sast import scan_directory, scan_file
+from cry.scanners.sast import detect_unscanned_languages, scan_directory, scan_file
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
 
@@ -392,6 +392,54 @@ def test_logical_line_exception_fallback_records_note(
     assert "sample.py" in notes[0]
     assert "logical-line" in notes[0].lower()
     assert any("sample.py" in rec.message for rec in caplog.records)
+
+
+def test_php_only_project_reports_unscanned_language(tmp_path: Path) -> None:
+    """Regression L01: a PHP-only project must be detected as having no scannable source."""
+    (tmp_path / "index.php").write_text(
+        '<?php\n$id = $_GET["id"];\n$r = mysql_query("SELECT * FROM users WHERE id = " . $id);\n',
+        encoding="utf-8",
+    )
+    langs = detect_unscanned_languages(tmp_path)
+    assert langs == {"PHP"}
+
+
+def test_java_only_project_reports_unscanned_language(tmp_path: Path) -> None:
+    """Regression L02: a Java-only project must be detected as having no scannable source."""
+    (tmp_path / "App.java").write_text("public class App {}\n", encoding="utf-8")
+    langs = detect_unscanned_languages(tmp_path)
+    assert langs == {"Java"}
+
+
+def test_mixed_python_and_php_project_is_not_flagged_as_unscanned(tmp_path: Path) -> None:
+    """A project with real Python source must not trigger the partial-coverage gate."""
+    (tmp_path / "app.py").write_text("import os\nos.system(input())\n", encoding="utf-8")
+    (tmp_path / "legacy.php").write_text('<?php\necho "hi";\n', encoding="utf-8")
+    assert detect_unscanned_languages(tmp_path) == set()
+
+
+def test_vendor_php_under_node_modules_is_not_counted(tmp_path: Path) -> None:
+    """Unsupported-language files inside excluded vendor directories must not be counted."""
+    vendor_dir = tmp_path / "node_modules" / "some-pkg"
+    vendor_dir.mkdir(parents=True)
+    (vendor_dir / "legacy.php").write_text('<?php\necho "hi";\n', encoding="utf-8")
+    assert detect_unscanned_languages(tmp_path) == set()
+
+
+def test_python2_print_statement_is_labeled(tmp_path: Path) -> None:
+    """Regression L10: a bare Python 2 `print` statement is labeled as legacy Python 2 syntax."""
+    py2_file = tmp_path / "py2.py"
+    py2_file.write_text('print "hello"\n', encoding="utf-8")
+    findings = scan_file(py2_file, tmp_path)
+    assert any("python 2" in f.title.lower() for f in findings)
+
+
+def test_python3_print_call_is_not_labeled(tmp_path: Path) -> None:
+    """A normal Python 3 print() call must not be mislabeled as legacy Python 2 syntax."""
+    py3_file = tmp_path / "py3.py"
+    py3_file.write_text('print("hello")\n', encoding="utf-8")
+    findings = scan_file(py3_file, tmp_path)
+    assert not any("python 2" in f.title.lower() for f in findings)
 
 
 def test_cli_scan_tabs_py_reproduction_exits_blocker_and_writes_report(tmp_path: Path) -> None:

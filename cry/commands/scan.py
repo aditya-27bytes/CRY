@@ -30,7 +30,7 @@ from cry.scanners.base import (
 from cry.scanners.config_audit import scan_configurations
 from cry.scanners.dependencies import DependencyScanner, scan_dependencies
 from cry.scanners.network import scan_network_code_patterns
-from cry.scanners.sast import SASTScanner
+from cry.scanners.sast import SASTScanner, detect_unscanned_languages
 from cry.scanners.sast import scan_directory as scan_sast
 from cry.scanners.secrets import SecretsScanner
 from cry.scanners.secrets import scan_directory as scan_secrets
@@ -227,6 +227,7 @@ def run_scan(
     sarif_output: Path | None = None,
     ci: bool = False,
     changed_only: str | None = None,
+    legacy_default: bool = False,
 ) -> int:
     """Scan a codebase, single file, multiple files, or public Git repo for secrets & vulnerabilities."""
     fail_on_clean = (fail_on or "blocker").strip().lower()
@@ -356,6 +357,7 @@ def run_scan(
                 markdown_output=markdown_output,
                 start_time=start_time,
                 is_full_scan=is_full_scan,
+                legacy_default=legacy_default,
                 include_vendor=include_vendor,
                 include_tests_and_docs=include_tests_and_docs,
                 console=console,
@@ -389,17 +391,31 @@ def run_scan(
         console.print("[dim]Please pass a valid local folder, file path, or public Git URL.[/dim]")
         return ExitCode.ERROR
 
-    banner_content = (
-        f"[bold cyan]CRY Security Scanner v{__version__} — FULL PROJECT AUDIT[/bold cyan]\n"
-        f"Target: [yellow]{target_path}[/yellow] (Whole Project Deep Scan)\n"
-        f"Engines: [cyan]Secrets[/cyan] + [cyan]SAST[/cyan] + [cyan]Supply-Chain (SCA)[/cyan] + [cyan]Config & Git[/cyan] + [cyan]Network (SSRF)[/cyan]\n"
-        f"AI Triage: [green]{'Disabled (--no-ai)' if no_ai else f'{settings.LLM_MODEL} ({provider_type})'}[/green]"
-        if is_full_scan
-        else (
-            f"[bold cyan]CRY Security Scanner v{__version__}[/bold cyan]\n"
-            f"Target: [yellow]{target_path}[/yellow]\n"
-            f"AI Triage: [green]{'Disabled (--no-ai)' if no_ai else f'{settings.LLM_MODEL} ({provider_type})'}[/green]"
+    if is_full_scan:
+        engines_line = (
+            "Engines: [cyan]Secrets[/cyan] + [cyan]SAST[/cyan] + [cyan]Supply-Chain (SCA)[/cyan] "
+            "+ [cyan]Config & Git[/cyan] + [cyan]Network (SSRF)[/cyan]"
         )
+        title = f"[bold cyan]CRY Security Scanner v{__version__} — FULL PROJECT AUDIT[/bold cyan]\n"
+        target_line = f"Target: [yellow]{target_path}[/yellow] (Whole Project Deep Scan)\n"
+    elif legacy_default:
+        engines_line = (
+            "Engines: [cyan]Secrets[/cyan] + [cyan]SAST[/cyan] only "
+            "([dim]--legacy-default: pre-0.5.3 behavior[/dim])"
+        )
+        title = f"[bold cyan]CRY Security Scanner v{__version__}[/bold cyan]\n"
+        target_line = f"Target: [yellow]{target_path}[/yellow]\n"
+    else:
+        engines_line = (
+            "Engines: [cyan]Secrets[/cyan] + [cyan]SAST[/cyan] + [cyan]Supply-Chain (SCA)[/cyan] "
+            "+ [cyan]Config & Git[/cyan] ([dim]use --full to also run Network/SSRF[/dim])"
+        )
+        title = f"[bold cyan]CRY Security Scanner v{__version__}[/bold cyan]\n"
+        target_line = f"Target: [yellow]{target_path}[/yellow]\n"
+
+    banner_content = (
+        f"{title}{target_line}{engines_line}\n"
+        f"AI Triage: [green]{'Disabled (--no-ai)' if no_ai else f'{settings.LLM_MODEL} ({provider_type})'}[/green]"
     )
     if not ci:
         console.print(Panel.fit(banner_content, border_style="cyan"))
@@ -511,6 +527,7 @@ def run_scan(
             markdown_output=markdown_output,
             start_time=start_time,
             is_full_scan=is_full_scan,
+            legacy_default=legacy_default,
             include_vendor=include_vendor,
             include_tests_and_docs=include_tests_and_docs,
             console=console,
@@ -523,6 +540,22 @@ def run_scan(
         )
 
 
+_NEW_IN_V053_MARKER = "[New in v0.5.3] "
+
+
+def _mark_new_in_v053(findings: list[Finding]) -> None:
+    """Prefix finding titles with a one-release visibility marker.
+
+    Dependency (SCA) and Config/Git audit findings moved from `--full`-only into the
+    default `cry scan` path in v0.5.3. For users upgrading from an earlier version,
+    these can appear with no code change on their part. The marker is cosmetic (title
+    only) and should be removed in v0.5.4 once users have had one release to notice it.
+    """
+    for f in findings:
+        if not f.title.startswith(_NEW_IN_V053_MARKER):
+            f.title = f"{_NEW_IN_V053_MARKER}{f.title}"
+
+
 def _execute_scan(
     scan_dir: Path,
     display_target: str,
@@ -531,6 +564,7 @@ def _execute_scan(
     markdown_output: Path | None,
     start_time: float,
     is_full_scan: bool = False,
+    legacy_default: bool = False,
     include_vendor: bool = False,
     include_tests_and_docs: bool = False,
     console: Console | None = None,
@@ -545,6 +579,13 @@ def _execute_scan(
     c = console or Console()
     exclusion_stats = ExclusionStats()
     file_errors: list[str] = []
+
+    # As of v0.5.3, Dependency (SCA) and Config/Git audit scanning run by default
+    # (previously --full only), since measurement showed their cost is negligible
+    # (~5s combined on a 7,000-file repo) against secrets+SAST's existing runtime.
+    # --legacy-default restores the pre-0.5.3 behavior for one release cycle for
+    # anyone who needs time to update a CI gate or baseline before adopting this.
+    run_sca_and_config = is_full_scan or not legacy_default
 
     with file_error_scope(file_errors, scan_dir):
         with c.status("[bold cyan]Scanning for leaked secrets...[/bold cyan]"):
@@ -570,8 +611,10 @@ def _execute_scan(
         c.print(f"  [dim]• SAST scanner:[/dim]           {len(sast_findings)} finding(s)")
 
         all_findings = secret_findings + sast_findings
+        sca_findings: list[Finding] = []
+        config_findings: list[Finding] = []
 
-        if is_full_scan:
+        if run_sca_and_config:
             with c.status(
                 "[bold cyan]Auditing dependencies & supply-chain manifests...[/bold cyan]"
             ):
@@ -584,6 +627,14 @@ def _execute_scan(
                 config_findings = scan_configurations(scan_dir, errors=file_errors)
             c.print(f"  [dim]• Config & Git auditor:[/dim]   {len(config_findings)} finding(s)")
 
+            if not is_full_scan:
+                # These only ran because of the new default, not an explicit --full ask.
+                _mark_new_in_v053(sca_findings)
+                _mark_new_in_v053(config_findings)
+
+            all_findings = all_findings + sca_findings + config_findings
+
+        if is_full_scan:
             with c.status(
                 "[bold cyan]Auditing network endpoints & SSRF attack vectors...[/bold cyan]"
             ):
@@ -596,13 +647,19 @@ def _execute_scan(
                 )
             c.print(f"  [dim]• Network & SSRF scanner:[/dim] {len(net_findings)} finding(s)")
 
-            all_findings = (
-                secret_findings + sast_findings + sca_findings + config_findings + net_findings
-            )
+            all_findings = all_findings + net_findings
 
     if exclusion_stats.total_skipped > 0:
         c.print(
             f"  [dim]• Excluded files:[/dim]         {exclusion_stats.format_summary()} [dim](use --include-vendor to scan)[/dim]"
+        )
+
+    unscanned_languages = detect_unscanned_languages(scan_dir, include_vendor=include_vendor)
+    if unscanned_languages:
+        c.print(
+            f"  [bold yellow]• Partial coverage:[/bold yellow]     "
+            f"no scannable Python/JS/TS source found; detected {', '.join(sorted(unscanned_languages))} "
+            "which CRY does not statically analyze"
         )
 
     return _run_triage_and_report(
@@ -623,6 +680,7 @@ def _execute_scan(
         sarif_output=sarif_output,
         ci=ci,
         file_errors=file_errors,
+        unscanned_languages=unscanned_languages,
     )
 
 
@@ -644,6 +702,7 @@ def _run_triage_and_report(
     sarif_output: Path | None = None,
     ci: bool = False,
     file_errors: list[str] | None = None,
+    unscanned_languages: set[str] | None = None,
 ) -> int:
     """Run AI or heuristic triage, print verdict, and export reports."""
     c = console or Console()
@@ -724,6 +783,15 @@ def _run_triage_and_report(
         )
         if verdict_note not in report.summary:
             report.summary += f" [{verdict_note}]"
+    if unscanned_languages:
+        langs = ", ".join(sorted(unscanned_languages))
+        report.coverage = {"partial": True, "unscanned_languages": sorted(unscanned_languages)}
+        coverage_note = (
+            f"Partial coverage: no Python/JS/TS source found to analyze; "
+            f"{langs} files in this project were not scanned."
+        )
+        if coverage_note not in report.summary:
+            report.summary += f" [{coverage_note}]"
 
     # 6. Populate suppressed and baselined findings in report for transparency
     report.suppressed = [

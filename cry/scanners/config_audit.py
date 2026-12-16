@@ -188,6 +188,48 @@ def scan_sensitive_files(
     return findings
 
 
+# Base images with an officially ended support/security-update lifecycle.
+EOL_BASE_IMAGES: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"^python:2(?:\.\d+)?(?:[\-@]|$)", re.IGNORECASE), "Python 2 (end-of-life since 2020-01-01)"),
+    (re.compile(r"^python:3\.[0-6](?:\.\d+)?(?:[\-@]|$)", re.IGNORECASE), "Python 3.6 or older (end-of-life)"),
+    (re.compile(r"^node:(?:[0-9]|1[0-2])(?:\.\d+)?(?:[\-@]|$)", re.IGNORECASE), "Node.js 12 or older (end-of-life)"),
+    (re.compile(r"^ubuntu:(?:1[0-6])\.04(?:[\-@]|$)", re.IGNORECASE), "Ubuntu 16.04 or older (end-of-life)"),
+    (re.compile(r"^centos:[67](?:\.\d+)?(?:[\-@]|$)", re.IGNORECASE), "CentOS 6/7 (end-of-life)"),
+    (re.compile(r"^debian:[789](?:[\-@]|$)", re.IGNORECASE), "Debian 9 or older (end-of-life)"),
+)
+
+
+def _check_eol_base_image(line: str, line_no: int, rel_path: str) -> Finding | None:
+    """Flag a Dockerfile FROM instruction referencing an end-of-life base image."""
+    if not line.upper().startswith("FROM "):
+        return None
+    image_part = line[5:].strip()
+    image_part = re.sub(r"^--\S+\s+", "", image_part)
+    image_ref = re.split(r"\s+AS\s+", image_part, flags=re.IGNORECASE)[0].strip()
+
+    for pattern, label in EOL_BASE_IMAGES:
+        if pattern.match(image_ref):
+            return Finding(
+                id=f"cfg-{uuid.uuid4().hex[:12]}",
+                tool="cry-config",
+                title="End-of-Life Base Image in Dockerfile",
+                description=(
+                    f"The base image '{image_ref}' is {label}. It no longer receives official "
+                    "security patches, so known OS/runtime CVEs in it will never be fixed upstream."
+                ),
+                category=Category.MISCONFIGURATION,
+                severity=Severity.MEDIUM,
+                file_path=rel_path,
+                line_start=line_no,
+                line_end=line_no,
+                code_snippet=line,
+                cwe_id="CWE-1104",
+                fix_hint=f"Upgrade the base image '{image_ref}' to a currently maintained release.",
+                raw_evidence=line,
+            )
+    return None
+
+
 def _scan_container_config_file(file_path: Path, root_dir: Path) -> list[Finding]:
     """Check a single Dockerfile or docker-compose file for misconfigurations."""
     findings: list[Finding] = []
@@ -200,6 +242,10 @@ def _scan_container_config_file(file_path: Path, root_dir: Path) -> list[Finding
             line = raw_line.strip()
             if line.startswith("#"):
                 continue
+
+            eol_finding = _check_eol_base_image(line, line_no, rel_path)
+            if eol_finding is not None:
+                findings.append(eol_finding)
 
             if line.upper().startswith("ENV ") and re.search(
                 r"\b(?:api[_-]?key|secret|password|token)\s*=\s*['\"]?[a-zA-Z0-9_\-]{8,}",

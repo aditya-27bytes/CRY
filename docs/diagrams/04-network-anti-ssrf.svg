@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 660" width="1180" height="660" role="img">
+  <defs>
+    <marker id="arrow-muted" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#94a3b8"/></marker>
+    <marker id="arrow-cyan" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#38bdf8"/></marker>
+    <marker id="arrow-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#34d399"/></marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#fbbf24"/></marker>
+    <marker id="arrow-rose" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#fb7185"/></marker>
+    <marker id="arrow-violet" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#a78bfa"/></marker>
+    <marker id="arrow-indigo" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#818cf8"/></marker>
+  </defs>
+  <rect x="1" y="1" width="1178" height="658" rx="14" fill="#0b1120" stroke="#334155" stroke-width="2"/>
+  <rect x="2" y="2" width="1176" height="58" rx="13" fill="#111827"/>
+  <line x1="2" y1="60" x2="1178" y2="60" stroke="#334155" stroke-width="1"/>
+  <text x="24" y="34" fill="#f1f5f9" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="18" font-weight="700">Network Intelligence — Passive Footprint &amp; Anti-SSRF Authorization Gates</text>
+  <text x="24" y="51" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12">cry/commands/net.py + cry/network_ip.py + cry/network_auth.py + cry/scanners/network*.py</text>
+  <rect x="44" y="86" width="210" height="62" rx="8" fill="#0c2d48" stroke="#38bdf8" stroke-width="1.6"/>
+  <text x="149" y="106" text-anchor="middle" fill="#f1f5f9" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">cry net [target]</text>
+  <text x="149" y="121" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">Flags: --footprint, --authorize,</text>
+  <text x="149" y="136" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">--deep, --ports, --allow-local</text>
+  <rect x="320" y="82" width="400" height="70" rx="8" fill="#1e214d" stroke="#818cf8" stroke-width="1.6"/>
+  <text x="520" y="105.0" text-anchor="middle" fill="#f1f5f9" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">Target Ownership Verification (--authorize)</text>
+  <text x="520" y="120.5" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5">DNS TXT: _cry-challenge.&lt;host&gt; (DoH or nslookup)</text>
+  <text x="520" y="136.0" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5">HTTP: /.well-known/cry-challenge.txt -&gt; token match</text>
+  <rect x="780" y="82" width="360" height="70" rx="8" fill="#1e214d" stroke="#818cf8" stroke-width="1.6"/>
+  <text x="960" y="105.0" text-anchor="middle" fill="#f1f5f9" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">Authorization Store (cry-verify-&lt;hex&gt;)</text>
+  <text x="960" y="120.5" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5">$CRY_HOME/authorizations.json</text>
+  <text x="960" y="136.0" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5">Default ~/.cry (fallback .cry/)</text>
+  <polyline points="254,117 320,117" fill="none" stroke="#818cf8" stroke-width="1.8" marker-end="url(#arrow-indigo)"/>
+  <rect x="247" y="100" width="80" height="16" rx="4" fill="#0b1120" stroke="#818cf8" stroke-opacity="0.45" stroke-width="1"/>
+  <text x="287" y="112" text-anchor="middle" fill="#818cf8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600">--authorize</text>
+  <polyline points="720,117 780,117" fill="none" stroke="#818cf8" stroke-width="1.8" marker-end="url(#arrow-indigo)"/>
+  <rect x="719" y="100" width="62" height="16" rx="4" fill="#0b1120" stroke="#818cf8" stroke-opacity="0.45" stroke-width="1"/>
+  <text x="750" y="112" text-anchor="middle" fill="#818cf8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600">Verified</text>
+  <rect x="320" y="186" width="820" height="78" rx="8" fill="#063329" stroke="#34d399" stroke-width="1.6"/>
+  <text x="730" y="213.0" text-anchor="middle" fill="#f1f5f9" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">Passive Codebase Footprint (Default for &#x27;.&#x27; or --footprint — Dispatches 0 Network Packets)</text>
+  <text x="730" y="228.5" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5">audit_project_network(passive=True) + network_ip.py IP Normalization</text>
+  <text x="730" y="244.0" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5">Detects obfuscated IPs inside URLs &amp; code: 32-bit dword, 0x hex, mixed octal, BSD 2/3-part, ::ffff: IPv4-mapped</text>
+  <polyline points="149,148 149,225 320,225" fill="none" stroke="#34d399" stroke-width="1.8" marker-end="url(#arrow-emerald)"/>
+  <rect x="157" y="201" width="116" height="16" rx="4" fill="#0b1120" stroke="#34d399" stroke-opacity="0.45" stroke-width="1"/>
+  <text x="215" y="213" text-anchor="middle" fill="#34d399" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600">--footprint / dir</text>
+  <rect x="24" y="290" width="1132" height="346" rx="10" fill="#111827" fill-opacity="0.72" stroke="#fbbf24" stroke-opacity="0.55" stroke-width="1.5" stroke-dasharray="6,4"/>
+  <text x="38" y="310" fill="#fbbf24" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" letter-spacing="0.4">ACTIVE TARGET AUDIT PIPELINE (AUDIT_NETWORK_TARGET)</text>
+  <rect x="44" y="330" width="240" height="74" rx="8" fill="#0c2d48" stroke="#38bdf8" stroke-width="1.6"/>
+  <text x="164" y="356" text-anchor="middle" fill="#f1f5f9" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">1. DNS Resolution</text>
+  <text x="164" y="371" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">resolve_ip_and_dns(hostname)</text>
+  <text x="164" y="386" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">Collects IPv4, IPv6, PTR rDNS</text>
+  <rect x="320" y="330" width="320" height="74" rx="8" fill="#3b2709" stroke="#fbbf24" stroke-width="1.6"/>
+  <text x="480" y="356" text-anchor="middle" fill="#f1f5f9" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">2. check_target_permission()</text>
+  <text x="480" y="371" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">Classifies normalized &amp; resolved IPs</text>
+  <text x="480" y="386" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">Reads authorizations.json &amp; allow_local</text>
+  <rect x="684" y="312" width="448" height="54" rx="8" fill="#3f121e" stroke="#fb7185" stroke-width="1.6"/>
+  <text x="908" y="328" text-anchor="middle" fill="#f1f5f9" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">HARD BLOCK: Cloud Metadata IPs</text>
+  <text x="908" y="343" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">169.254.169.254, 169.254.169.253, fd00:ec2::254</text>
+  <text x="908" y="358" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">Blocked unconditionally even when --allow-local is set</text>
+  <rect x="684" y="374" width="448" height="54" rx="8" fill="#3f121e" stroke="#fb7185" stroke-width="1.6"/>
+  <text x="908" y="390" text-anchor="middle" fill="#f1f5f9" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">BLOCKED: Internal or Unauthorized Host</text>
+  <text x="908" y="405" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">Internal without --allow-local | Public without proof</text>
+  <text x="908" y="420" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">Emits verification instructions + deterministic token</text>
+  <rect x="320" y="444" width="320" height="74" rx="8" fill="#3b2709" stroke="#fbbf24" stroke-width="1.6"/>
+  <text x="480" y="470" text-anchor="middle" fill="#f1f5f9" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">3. verify_ip_before_connect()</text>
+  <text x="480" y="485" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">Re-resolves non-IP hostname pre-connect</text>
+  <text x="480" y="500" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">DNSRebindingError if IP shifted internal/IMDS</text>
+  <rect x="684" y="444" width="448" height="100" rx="8" fill="#063329" stroke="#34d399" stroke-width="1.6"/>
+  <text x="908" y="468" text-anchor="middle" fill="#f1f5f9" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">4. Pinned-IP Active Security Probes</text>
+  <text x="908" y="483" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">TCP Port Scan: 15 default / 26 deep / max 100 custom; flags DB ports</text>
+  <text x="908" y="498" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">Service-offline check skips TLS/HTTP cleanly if web ports not OPEN</text>
+  <text x="908" y="513" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">TLS (connect_host=connect_ip): cert validity, weak ciphers, TLSv1.0/1.1</text>
+  <text x="908" y="528" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">HTTP &amp; WAF/CDN: 6 headers graded A+-F + 11 CDN/WAF signatures</text>
+  <rect x="44" y="540" width="596" height="74" rx="8" fill="#1e214d" stroke="#818cf8" stroke-width="1.6"/>
+  <text x="342" y="573" text-anchor="middle" fill="#f1f5f9" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">5. Persistent Non-Repudiation Audit Trail ($CRY_HOME/audit.log)</text>
+  <text x="342" y="588" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">log_network_scan_audit() appends JSONL {timestamp, target, resolved_ip, checks_run, is_deep, auth_status}</text>
+  <polyline points="149,148 149,330" fill="none" stroke="#fbbf24" stroke-width="1.8" marker-end="url(#arrow-amber)"/>
+  <rect x="98" y="265" width="104" height="16" rx="4" fill="#0b1120" stroke="#fbbf24" stroke-opacity="0.45" stroke-width="1"/>
+  <text x="150" y="277" text-anchor="middle" fill="#fbbf24" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600">Live host / URL</text>
+  <polyline points="284,367 320,367" fill="none" stroke="#38bdf8" stroke-width="1.8" marker-end="url(#arrow-cyan)"/>
+  <polyline points="640,344 684,338" fill="none" stroke="#fb7185" stroke-width="1.8" marker-end="url(#arrow-rose)"/>
+  <polyline points="640,386 684,396" fill="none" stroke="#fb7185" stroke-width="1.8" marker-end="url(#arrow-rose)"/>
+  <polyline points="480,404 480,444" fill="none" stroke="#34d399" stroke-width="1.8" marker-end="url(#arrow-emerald)"/>
+  <rect x="492" y="413" width="68" height="16" rx="4" fill="#0b1120" stroke="#34d399" stroke-opacity="0.45" stroke-width="1"/>
+  <text x="526" y="425" text-anchor="middle" fill="#34d399" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600">Permitted</text>
+  <polyline points="640,481 684,481" fill="none" stroke="#34d399" stroke-width="1.8" marker-end="url(#arrow-emerald)"/>
+  <rect x="628" y="455" width="68" height="16" rx="4" fill="#0b1120" stroke="#34d399" stroke-opacity="0.45" stroke-width="1"/>
+  <text x="662" y="467" text-anchor="middle" fill="#34d399" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600">Pinned IP</text>
+  <polyline points="908,544 908,577 640,577" fill="none" stroke="#818cf8" stroke-width="1.8" marker-end="url(#arrow-indigo)"/>
+</svg>

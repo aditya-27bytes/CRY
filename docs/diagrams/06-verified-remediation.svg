@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 620" width="1180" height="620" role="img">
+  <defs>
+    <marker id="arrow-muted" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#94a3b8"/></marker>
+    <marker id="arrow-cyan" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#38bdf8"/></marker>
+    <marker id="arrow-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#34d399"/></marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#fbbf24"/></marker>
+    <marker id="arrow-rose" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#fb7185"/></marker>
+    <marker id="arrow-violet" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#a78bfa"/></marker>
+    <marker id="arrow-indigo" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#818cf8"/></marker>
+  </defs>
+  <rect x="1" y="1" width="1178" height="618" rx="14" fill="#0b1120" stroke="#334155" stroke-width="2"/>
+  <rect x="2" y="2" width="1176" height="58" rx="13" fill="#111827"/>
+  <line x1="2" y1="60" x2="1178" y2="60" stroke="#334155" stroke-width="1"/>
+  <text x="24" y="34" fill="#f1f5f9" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="18" font-weight="700">Verified Remediation Engine (cry fix) — Safety Gates &amp; Automatic Rollback</text>
+  <text x="24" y="51" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12">cry/remediation.py + cry/commands/fix.py  |  Strict isolation between verified AST/token patches and illustrative examples</text>
+  <rect x="24" y="74" width="1132" height="134" rx="10" fill="#111827" fill-opacity="0.72" stroke="#a78bfa" stroke-opacity="0.55" stroke-width="1.5" stroke-dasharray="6,4"/>
+  <text x="38" y="94" fill="#a78bfa" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" letter-spacing="0.4">1. DUAL-TRACK FIX CLASSIFICATION (REMEDIATION.PY VERIFIED_FIX_SPECS)</text>
+  <rect x="44" y="108" width="670" height="86" rx="8" fill="#063329" stroke="#34d399" stroke-width="1.6"/>
+  <text x="379" y="132" text-anchor="middle" fill="#f1f5f9" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">fix_kind = &#x27;verified&#x27; (Deterministic Context-Derived Specs — 8 Language Fixers)</text>
+  <text x="379" y="147" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">CRY-DESER-001 &amp; sast-insecure-deserialization-yaml (.py AST yaml.load -&gt; safe_load)</text>
+  <text x="379" y="162" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">CRY-SSL-001 (.py verify=True / JS rejectUnauthorized: true)  |  CRY-DEBUG-001 (.py DEBUG=False)</text>
+  <text x="379" y="177" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">CRY-CSRF-001 (.py CSRF=True)  |  sast-jwt-verification-disabled (.py / JS JWT checks)</text>
+  <rect x="744" y="108" width="392" height="86" rx="8" fill="#3f121e" stroke="#fb7185" stroke-width="1.6"/>
+  <text x="940" y="132" text-anchor="middle" fill="#f1f5f9" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">fix_kind = &#x27;example&#x27; / &#x27;ai&#x27; (Illustrative Only)</text>
+  <text x="940" y="147" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">Generic templates &amp; LLM advice shown in reports</text>
+  <text x="940" y="162" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">NEVER auto-written to disk (even with --yes)</text>
+  <text x="940" y="177" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">Refused cleanly in cry fix candidate loop</text>
+  <rect x="24" y="228" width="1132" height="136" rx="10" fill="#111827" fill-opacity="0.72" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="1.5" stroke-dasharray="6,4"/>
+  <text x="38" y="248" fill="#38bdf8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" letter-spacing="0.4">2. PRE-WRITE SAFETY &amp; STATIC VERIFICATION GATES (COMMANDS/FIX.PY)</text>
+  <rect x="44" y="264" width="240" height="80" rx="8" fill="#0c2d48" stroke="#38bdf8" stroke-width="1.6"/>
+  <text x="164" y="285" text-anchor="middle" fill="#f1f5f9" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">Root &amp; Code Drift Gates</text>
+  <text x="164" y="300" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">_is_within_root(project_root)</text>
+  <text x="164" y="315" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">Compare file lines vs snippet</text>
+  <text x="164" y="330" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">Skip if code modified since scan</text>
+  <rect x="316" y="264" width="300" height="80" rx="8" fill="#0c2d48" stroke="#38bdf8" stroke-width="1.6"/>
+  <text x="466" y="285" text-anchor="middle" fill="#f1f5f9" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">Python AST &amp; Scope Validator</text>
+  <text x="466" y="300" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">ast.parse(patched_content)</text>
+  <text x="466" y="315" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">Diff lexical scopes for new undefs</text>
+  <text x="466" y="330" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">Auto-insert only stdlib imports (11)</text>
+  <rect x="648" y="264" width="250" height="80" rx="8" fill="#0c2d48" stroke="#38bdf8" stroke-width="1.6"/>
+  <text x="773" y="285" text-anchor="middle" fill="#f1f5f9" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">JS/TS Import Guard</text>
+  <text x="773" y="300" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">check_js_required_imports()</text>
+  <text x="773" y="315" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">Refuse unimported DOMPurify,</text>
+  <text x="773" y="330" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">validator, execFile, csurf, etc.</text>
+  <rect x="930" y="264" width="206" height="80" rx="8" fill="#3b2709" stroke="#fbbf24" stroke-width="1.6"/>
+  <text x="1033" y="285" text-anchor="middle" fill="#f1f5f9" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">Diff Preview &amp; Prompt</text>
+  <text x="1033" y="300" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">Render unified diff</text>
+  <text x="1033" y="315" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">--dry-run exits without write</text>
+  <text x="1033" y="330" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">Confirm.ask unless --yes</text>
+  <polyline points="379,194 379,228" fill="none" stroke="#34d399" stroke-width="1.8" marker-end="url(#arrow-emerald)"/>
+  <rect x="330" y="194" width="98" height="16" rx="4" fill="#0b1120" stroke="#34d399" stroke-opacity="0.45" stroke-width="1"/>
+  <text x="379" y="206" text-anchor="middle" fill="#34d399" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600">Verified patch</text>
+  <polyline points="284,304 316,304" fill="none" stroke="#38bdf8" stroke-width="1.8" marker-end="url(#arrow-cyan)"/>
+  <polyline points="616,304 648,304" fill="none" stroke="#38bdf8" stroke-width="1.8" marker-end="url(#arrow-cyan)"/>
+  <polyline points="898,304 930,304" fill="none" stroke="#38bdf8" stroke-width="1.8" marker-end="url(#arrow-cyan)"/>
+  <rect x="24" y="386" width="1132" height="210" rx="10" fill="#111827" fill-opacity="0.72" stroke="#34d399" stroke-opacity="0.55" stroke-width="1.5" stroke-dasharray="6,4"/>
+  <text x="38" y="406" fill="#34d399" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" letter-spacing="0.4">3. TRANSACTIONAL WRITE, SYNTAX/RE-SCAN VERIFICATION &amp; ROLLBACK</text>
+  <rect x="44" y="424" width="220" height="74" rx="8" fill="#1e214d" stroke="#818cf8" stroke-width="1.6"/>
+  <text x="154" y="450" text-anchor="middle" fill="#f1f5f9" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">Snapshot Pre-Patch State</text>
+  <text x="154" y="465" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">Store original_content &amp;</text>
+  <text x="154" y="480" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">before_fps via secrets + sast</text>
+  <rect x="300" y="424" width="210" height="74" rx="8" fill="#0c2d48" stroke="#38bdf8" stroke-width="1.6"/>
+  <text x="405" y="450" text-anchor="middle" fill="#f1f5f9" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">Write Patched File</text>
+  <text x="405" y="465" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">Apply final_content (+ imports)</text>
+  <text x="405" y="480" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">Target single verified slice</text>
+  <rect x="546" y="424" width="260" height="74" rx="8" fill="#3b2709" stroke="#fbbf24" stroke-width="1.6"/>
+  <text x="676" y="450" text-anchor="middle" fill="#f1f5f9" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">Post-Write Syntax &amp; Re-Scan</text>
+  <text x="676" y="465" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">node --check (.js/.mjs/.cjs) / .json</text>
+  <text x="676" y="480" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">Re-run secrets &amp; sast on file</text>
+  <rect x="856" y="424" width="280" height="74" rx="8" fill="#063329" stroke="#34d399" stroke-width="1.6"/>
+  <text x="996" y="450" text-anchor="middle" fill="#f1f5f9" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">Commit &amp; Shift Line Offsets</text>
+  <text x="996" y="465" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">No syntax errs &amp; no new findings</text>
+  <text x="996" y="480" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">Update file_line_deltas for next hunk</text>
+  <rect x="546" y="524" width="590" height="56" rx="8" fill="#3f121e" stroke="#fb7185" stroke-width="1.6"/>
+  <text x="841" y="548" text-anchor="middle" fill="#f1f5f9" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">AUTOMATIC ROLLBACK: Write original_content back to disk</text>
+  <text x="841" y="563" text-anchor="middle" fill="#94a3b8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10">Triggered immediately if Python post-write error, node --check fails, or new finding introduced</text>
+  <polyline points="1033,344 1033,372 34,372 34,461 44,461" fill="none" stroke="#fbbf24" stroke-width="1.8" marker-end="url(#arrow-amber)"/>
+  <polyline points="264,461 300,461" fill="none" stroke="#818cf8" stroke-width="1.8" marker-end="url(#arrow-indigo)"/>
+  <polyline points="510,461 546,461" fill="none" stroke="#38bdf8" stroke-width="1.8" marker-end="url(#arrow-cyan)"/>
+  <polyline points="806,461 856,461" fill="none" stroke="#34d399" stroke-width="1.8" marker-end="url(#arrow-emerald)"/>
+  <rect x="803" y="435" width="54" height="16" rx="4" fill="#0b1120" stroke="#34d399" stroke-opacity="0.45" stroke-width="1"/>
+  <text x="830" y="447" text-anchor="middle" fill="#34d399" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600">Clean</text>
+  <polyline points="676,498 676,524" fill="none" stroke="#fb7185" stroke-width="1.8" marker-end="url(#arrow-rose)"/>
+  <rect x="684" y="500" width="128" height="16" rx="4" fill="#0b1120" stroke="#fb7185" stroke-opacity="0.45" stroke-width="1"/>
+  <text x="748" y="512" text-anchor="middle" fill="#fb7185" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600">Failed / Regression</text>
+</svg>

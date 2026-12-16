@@ -64,6 +64,38 @@ BUNDLED_EXACT_NAMES: set[str] = {
     "vendor-bundle.js",
 }
 
+# Dependency manifest filenames, read by the SCA scanner (cry/scanners/dependencies.py).
+# These must never be counted as "docs" in exclusion stats just because one has a
+# doc-like extension (e.g. requirements.txt ends in .txt); they are excluded from the
+# secrets/SAST scanners (not source code) but are read by the dependency scanner under --full.
+DEPENDENCY_MANIFEST_EXACT_NAMES: set[str] = {
+    "pipfile",
+    "pipfile.lock",
+    "pyproject.toml",
+    "setup.cfg",
+    "package.json",
+    "package-lock.json",
+    "pom.xml",
+    "composer.json",
+    "composer.lock",
+    "gemfile",
+    "gemfile.lock",
+    "go.mod",
+    "go.sum",
+}
+
+
+def is_dependency_manifest_file(file_path: Path | str) -> bool:
+    """Return True if the file is a dependency/package manifest read by the SCA scanner."""
+    p = Path(file_path) if isinstance(file_path, str) else file_path
+    name_lower = p.name.lower()
+    if name_lower in DEPENDENCY_MANIFEST_EXACT_NAMES:
+        return True
+    return name_lower.endswith(".txt") and (
+        name_lower.startswith(("requirements", "constraints"))
+    )
+
+
 # Documentation file detection
 DOC_EXTENSIONS: set[str] = {".md", ".markdown", ".rst", ".txt", ".adoc", ".asciidoc"}
 DOC_DIR_NAMES: set[str] = {"docs", "doc", "documentation", "guides", "manual"}
@@ -155,6 +187,8 @@ TEST_FILE_EXACT: set[str] = {
 def is_documentation_file(file_path: Path | str) -> bool:
     """Return True if the file is documentation or a markdown/readme file."""
     p = Path(file_path) if isinstance(file_path, str) else file_path
+    if is_dependency_manifest_file(p):
+        return False
     name_lower = p.name.lower()
     stem_lower = p.stem.lower()
     suffix = p.suffix.lower()
@@ -488,6 +522,7 @@ class ExclusionStats:
             "lockfile",
             "gitignore",
             "docs",
+            "manifest",
             "test_or_fixture",
             "build_config",
             "oversized",
@@ -503,6 +538,7 @@ class ExclusionStats:
                 "lockfile",
                 "gitignore",
                 "docs",
+                "manifest",
                 "test_or_fixture",
                 "build_config",
                 "oversized",

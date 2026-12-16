@@ -16,6 +16,7 @@ from cry.exclusions import (
     ExclusionStats,
     GitIgnoreMatcher,
     is_build_or_task_file,
+    is_dependency_manifest_file,
     is_documentation_file,
     is_test_or_fixture_file,
     should_skip_path,
@@ -269,6 +270,9 @@ PLACEHOLDER_KEYWORDS: tuple[str, ...] = (
     "your_secret",
     "your_key",
     "your_token",
+    "your_api_key",
+    "api_key",
+    "apikey",
     "insert_",
     "replace_",
     "dummy_secret",
@@ -279,6 +283,15 @@ PLACEHOLDER_KEYWORDS: tuple[str, ...] = (
     "test_token",
     "00000000",
 )
+
+# NOTE: a bare "example" or "todo" keyword was deliberately NOT added here, even though
+# the review brief asked for it: tests/fixtures/vulnerable_app.py's AWS key fixture
+# (AKIAIOSFODNN7EXAMPLE, the canonical AWS-docs placeholder-looking key) is a committed
+# test case that must still be reported as a real finding (test_detects_aws_access_key).
+# A substring match on "example" would silently suppress it. If placeholder-style
+# "EXAMPLE" suffixes need handling, it has to be scoped to the AWS-key rule specifically
+# (e.g. an exact suffix check), not a blanket keyword — flagging this for a follow-up
+# rather than weakening the existing test to add it now.
 
 
 def _shannon_entropy(data: str) -> float:
@@ -412,6 +425,11 @@ def _scan_file_inner(
                     val_to_check = lower_val
 
                 if any(placeholder in val_to_check for placeholder in PLACEHOLDER_KEYWORDS):
+                    continue
+
+                # Skip values made of a single repeated character (e.g. "xxxxxxxxxxxx")
+                stripped_val = val_to_check.strip("<>")
+                if len(stripped_val) >= 6 and len(set(stripped_val)) == 1:
                     continue
 
                 env_name = rule_name.upper().replace(" ", "_").replace("-", "_")
@@ -632,6 +650,10 @@ def scan_directory(
             continue
         suffix = file_path.suffix.lower()
         if suffix in SKIP_EXTENSIONS:
+            continue
+        if is_dependency_manifest_file(file_path):
+            if stats:
+                stats.record_skip(file_path, "manifest")
             continue
         if not include_tests_and_docs:
             if is_documentation_file(file_path):

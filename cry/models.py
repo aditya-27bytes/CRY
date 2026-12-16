@@ -270,6 +270,14 @@ class VerdictReport(BaseModel):
         default=0,
         description="Number of distinct files that could not be analyzed due to unexpected scanner errors",
     )
+    coverage: dict[str, Any] | None = Field(
+        default=None,
+        description=(
+            "Set when the target contains no file in a language CRY's SAST/taint engine "
+            "analyzes (e.g. a PHP- or Java-only project): "
+            "{'partial': True, 'unscanned_languages': [...]}"
+        ),
+    )
 
 
 class ModelBenchmarkScorecard(BaseModel):
